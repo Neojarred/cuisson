@@ -8,16 +8,21 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import app.cuisson.data.SavedSource
 import app.cuisson.domain.DraftRecipe
+import app.cuisson.domain.Recipe
 import app.cuisson.domain.RecipeId
 import app.cuisson.domain.toRecipe
 import app.cuisson.importer.ImportOutcome
+import app.cuisson.importer.OtherAppImport
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.time.Clock
 
@@ -34,11 +39,20 @@ class ImportActivity : ComponentActivity() {
     private var state by mutableStateOf<ImportState>(ImportState.AskingForUrl(""))
     private val imageStore by lazy { ImageStore(applicationContext) }
 
+    /** The file being read, kept so that turning the phone reads it again. */
+    private var file: Uri? = null
+
+    private val openFile = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(::readFile) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val typed = savedInstanceState?.getStringArray(STATE_TYPED)
         val address = savedInstanceState?.getString(STATE_ADDRESS)
         when {
+            savedInstanceState?.getString(STATE_FILE) != null ->
+                readFile(Uri.parse(savedInstanceState.getString(STATE_FILE)))
             typed != null -> state = ImportState.TypingText(typed[0], typed[1])
             address != null -> state = ImportState.AskingForUrl(address)
             else -> handle(intent)
@@ -58,6 +72,9 @@ class ImportActivity : ComponentActivity() {
                     onOpenSettings = ::openAppSettings,
                     onOpenSaved = ::openSaved,
                     onImportAnyway = ::importAnyway,
+                    onOpenFile = { openFile.launch(arrayOf("*/*")) },
+                    onChoose = { state = it },
+                    onSaveFound = ::saveFound,
                 )
             }
         }
@@ -81,11 +98,14 @@ class ImportActivity : ComponentActivity() {
             is ImportState.TypingText ->
                 outState.putStringArray(STATE_TYPED, arrayOf(now.title, now.body))
             is ImportState.AskingForUrl -> outState.putString(STATE_ADDRESS, now.input)
+            is ImportState.ReadingFile, is ImportState.Found ->
+                outState.putString(STATE_FILE, file?.toString())
             else -> Unit
         }
     }
 
     private fun handle(intent: Intent?) {
+        fileFrom(intent)?.let { return readFile(it) }
         val shared = sharedTextFrom(intent)
         state = if (shared != null) ImportState.Working(shared) else ImportState.AskingForUrl("")
         if (shared != null) start(shared)
@@ -107,6 +127,91 @@ class ImportActivity : ComponentActivity() {
         "UnknownHostException", "ConnectException", "SecurityException",
         "SocketException", "NoRouteToHost", "UnresolvedAddress",
     ).any { reason.contains(it, ignoreCase = true) }
+
+    @Suppress("DEPRECATION")
+    private fun fileFrom(intent: Intent?): Uri? = when (intent?.action) {
+        Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" }
+        else -> null
+    }
+
+    /**
+     * Reads a file exported by another recipe app, or a web page saved to the phone.
+     *
+     * Cuisson's own Export File has to go through Restore instead, which keeps ids, cookbooks
+     * and Cook Entries, so it is passed on to the screen that does that.
+     */
+    private fun readFile(uri: Uri) {
+        file = uri
+        state = ImportState.ReadingFile
+        val repository = Cuisson.repository(this)
+        val exports = Cuisson.exports(this)
+        lifecycleScope.launch {
+            val next = withContext(Dispatchers.IO) {
+                try {
+                    val bytes = contentResolver.readWhole(uri)
+                    if (exports.isExport(bytes)) return@withContext null
+                    imageStore.clearStaging()
+                    val now = Clock.System.now()
+                    val found = mutableListOf<FoundItem>()
+                    OtherAppImport.read(bytes) { one ->
+                        val recipe = one.toRecipe(UUID.randomUUID().toString(), now)
+                        one.picture?.let { imageStore.writeFound(recipe.id.value, it) }
+                        found += FoundItem(recipe, one.draft.imageUrl)
+                    }
+                    val already = repository.alreadySaved(found.map { it.recipe })
+                    if (found.isEmpty()) ImportState.Broke(NO_RECIPES)
+                    else ImportState.Found(
+                        items = found,
+                        already = already,
+                        chosen = found.map { it.recipe.id }.toSet() - already,
+                    )
+                } catch (e: Exception) {
+                    ImportState.Broke("That file could not be opened.")
+                } catch (e: OutOfMemoryError) {
+                    ImportState.Broke(
+                        "That file is too large for this phone to open in one go. Export " +
+                            "fewer recipes at a time from the other app."
+                    )
+                }
+            }
+            if (next != null) {
+                state = next
+            } else {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW, uri, this@ImportActivity, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                )
+                finish()
+            }
+        }
+    }
+
+    private fun saveFound(state: ImportState.Found) {
+        val kept = state.items.filter { it.recipe.id in state.chosen }
+        val repository = Cuisson.repository(this)
+        val store = imageStore
+        this.state = ImportState.ReadingFile
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                repository.saveAll(
+                    kept.map { it.recipe.copy(imagePath = store.promoteFound(it.recipe.id.value)) }
+                )
+                store.clearStaging()
+            }
+            // A saved web page names its picture rather than holding it.
+            Cuisson.background.launch {
+                kept.filter { it.imageUrl != null && store.pathFor(it.recipe.id.value) == null }.forEach {
+                    Cuisson.importPipeline.fetcher.fetchBytes(it.imageUrl!!)?.let { bytes ->
+                        repository.setImagePath(it.recipe.id, store.write(it.recipe.id.value, bytes))
+                    }
+                }
+            }
+            val said = if (kept.size == 1) "Saved" else "Saved ${kept.size} recipes"
+            Toast.makeText(this@ImportActivity, said, Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
 
     private fun sharedTextFrom(intent: Intent?): String? = when (intent?.action) {
         Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -252,6 +357,12 @@ class ImportActivity : ComponentActivity() {
 private const val IMPORT_LOG = "CuissonImport"
 private const val STATE_TYPED = "typed"
 private const val STATE_ADDRESS = "address"
+private const val STATE_FILE = "file"
+private const val NO_RECIPES = "There is no recipe in that file that Cuisson can read. It opens " +
+    "exports from Paprika, Mela, Mealie, Tandoor and Nextcloud Cookbook, and saved web pages."
+
+/** [imageUrl] is set when the file says where a picture is instead of containing it. */
+data class FoundItem(val recipe: Recipe, val imageUrl: String?)
 
 sealed interface ImportState {
     data class AskingForUrl(val input: String) : ImportState
@@ -263,6 +374,15 @@ sealed interface ImportState {
         val draft: DraftRecipe,
         val clean: Boolean,
         val imagePath: String? = null,
+    ) : ImportState
+
+    data object ReadingFile : ImportState
+
+    /** Recipes read out of a file, waiting for the user to say which ones to keep. */
+    data class Found(
+        val items: List<FoundItem>,
+        val already: Set<RecipeId>,
+        val chosen: Set<RecipeId>,
     ) : ImportState
 
     /** The site refused us. Distinct from a failure because the advice differs. */

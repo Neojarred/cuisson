@@ -141,6 +141,12 @@ class LibraryExport(
         return pack(library, if (photo != null) mapOf(name!! to photo) else emptyMap(), appVersion, now)
     }
 
+    /** Whether this is Cuisson's own file, rather than another app's. Damage inside does not matter. */
+    fun isExport(bytes: ByteArray): Boolean = runCatching {
+        val manifest = StoredZip.read(bytes).getValue("manifest.json").decodeToString()
+        json.decodeFromString(ExportManifest.serializer(), manifest).format == EXPORT_FORMAT
+    }.getOrElse { it is ExportException && it.message == StoredZip.DAMAGED }
+
     private fun pack(
         library: ExportLibrary,
         media: Map<String, ByteArray>,

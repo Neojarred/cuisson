@@ -56,6 +56,56 @@ class HandOffTest : ScreenTest() {
         assertTrue("mine alone" !in text)
     }
 
+    private fun file(name: String, text: String): android.net.Uri =
+        android.net.Uri.parse("content://elsewhere/$name").also {
+            shadowOf(context.contentResolver)
+                .registerInputStreamSupplier(it) { text.byteInputStream() }
+        }
+
+    private fun mela(title: String, link: String = "") =
+        """{"title":"$title","ingredients":"50 g basil","instructions":"Pound it.","link":"$link","notes":"Less garlic","categories":["Quick"]}"""
+
+    @Test
+    fun `recipes from another app are chosen and then saved`() {
+        save("a", "Onion soup", url = "https://www.example.com/soup")
+        val uri = file("x.json", "[${mela("Pesto")},${mela("Soup again", "https://example.com/soup")},${mela("Salad")}]")
+        val screen = open(
+            Intent(context, ImportActivity::class.java).setAction(Intent.ACTION_SEND)
+                .putExtra(Intent.EXTRA_STREAM, uri)
+        )
+        see("3 recipes in this file")
+        see("Already in Cuisson")
+        screen.recreate()
+        see("Save 2")
+        tap("Salad")
+        tap("Save 1")
+        until("saved") { recipes.count() == 2L }
+        val pesto = recipes.all().single { it.title == "Pesto" }
+        assertEquals("Less garlic", pesto.notes)
+        assertEquals(listOf("Quick"), pesto.tags)
+        assertEquals("unfiled-ch", pesto.chapterId)
+    }
+
+    @Test
+    fun `restore hands another app's file to the import screen`() {
+        val uri = file("y.json", mela("Pesto"))
+        open(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(uri))
+        tap("Add")
+        until("handed over") { shadowOf(RuntimeEnvironment.getApplication()).peekNextStartedActivity() != null }
+        val sent = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+        assertEquals(ImportActivity::class.java.name, sent.component!!.className)
+        assertEquals(uri, sent.data)
+    }
+
+    @Test
+    fun `a file with no recipe in it says so`() {
+        open(
+            Intent(context, ImportActivity::class.java).setAction(Intent.ACTION_VIEW)
+                .setData(file("z", "nothing here"))
+        )
+        see("There is no recipe in that file", substring = true)
+    }
+
     @Test
     @Suppress("DEPRECATION")
     fun `a recipe is sent as a file another Cuisson opens`() {

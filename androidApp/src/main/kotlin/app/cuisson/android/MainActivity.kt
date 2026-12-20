@@ -511,8 +511,18 @@ class MainActivity : ComponentActivity() {
         val images = ImageStore(applicationContext)
         Cuisson.background.launch {
             val message = try {
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: error("no stream")
+                val bytes = contentResolver.readWhole(uri)
+                if (!exports.isExport(bytes)) {
+                    // Another app's file, then. The import screen reads those, and says so
+                    // when it cannot.
+                    runOnUiThread {
+                        startActivity(
+                            Intent(Intent.ACTION_VIEW, uri, this@MainActivity, ImportActivity::class.java)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        )
+                    }
+                    return@launch
+                }
                 val report = exports.restore(
                     bytes,
                     readImage = { path -> File(path).takeIf { it.isFile }?.readBytes() },

@@ -48,7 +48,7 @@ fun recipeAsPage(
     append(recipe.title.escaped())
     append("</title><style>")
     append(
-        "body{font:11pt/1.45 serif;margin:0}h1{font-size:22pt;line-height:1.15;margin:0 0 4pt}" +
+        "@page{margin:16mm}body{font:11pt/1.45 serif;margin:0}h1{font-size:22pt;line-height:1.15;margin:0 0 4pt}" +
             "h2{font-size:13pt;margin:16pt 0 6pt}h3{font-size:11pt;margin:10pt 0 2pt}" +
             "p{margin:0 0 6pt}ul{margin:0;padding-left:14pt}ol{margin:0;padding-left:18pt}" +
             "li{margin:0 0 4pt;break-inside:avoid}img{width:100%;max-height:7cm;object-fit:cover;margin:8pt 0}" +

@@ -296,6 +296,25 @@ class RecipeRepository(private val database: CuissonDatabase) {
             ?.let { SavedSource(RecipeId(it.id), it.title) }
     }
 
+    /**
+     * Which of [candidates] are in the library already: from the same address, or with the same
+     * title and the same ingredients. Two people's lasagne share a title and nothing else.
+     */
+    fun alreadySaved(candidates: List<Recipe>): Set<RecipeId> {
+        fun words(recipe: Recipe) = recipe.title.trim().lowercase() to
+            recipe.ingredients.map { it.rawText.trim().lowercase() }
+        val saved = all()
+        val addresses = saved.mapNotNullTo(mutableSetOf()) { sourceUrlKey(it.source.url) }
+        val written = saved.mapTo(mutableSetOf(), ::words)
+        return candidates.filter {
+            val address = sourceUrlKey(it.source.url)
+            (address != null && address in addresses) || words(it) in written
+        }.mapTo(mutableSetOf()) { it.id }
+    }
+
+    /** All of them or none, and the library redraws once instead of three hundred times. */
+    fun saveAll(recipes: List<Recipe>) = database.transaction { recipes.forEach(::save) }
+
     fun cookbooks(): List<Cookbook> =
         queries.selectCookbooks().executeAsList()
             .map { Cookbook(it.id, it.name, it.recipes.toInt()) }

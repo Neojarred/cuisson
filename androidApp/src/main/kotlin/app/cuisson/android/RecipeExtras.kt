@@ -121,7 +121,7 @@ internal fun ShareDialog(onPick: (ShareAs) -> Unit, onDismiss: () -> Unit) {
         text = {
             Column {
                 ShareRow("As text", "For a message or an email") { onPick(ShareAs.TEXT) }
-                ShareRow("Print or save as PDF", "One page, your photo if you took one") {
+                ShareRow("Print or save as PDF", "With your photo, if you took one") {
                     onPick(ShareAs.PRINT)
                 }
                 ShareRow("For another Cuisson", "A file their app opens") { onPick(ShareAs.FILE) }

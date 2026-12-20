@@ -52,12 +52,20 @@ class ImageStore(context: Context) {
         return if (staged.renameTo(destination)) destination.absolutePath else null
     }
 
+    /** A picture for a recipe found in another app's file, before anyone has chosen to keep it. */
+    fun writeFound(recipeId: String, bytes: ByteArray) = write("$FOUND$recipeId", bytes)
+
+    fun promoteFound(recipeId: String): String? =
+        promoteStaged(File(directory, "$FOUND$recipeId.img").path, recipeId)
+
     fun clearStaging() {
         File(directory, "$STAGING.img").delete()
+        directory.listFiles { file -> file.name.startsWith(FOUND) }?.forEach { it.delete() }
     }
 
     private companion object {
         const val STAGING = "staging"
+        const val FOUND = "found-"
         const val LONGEST_SIDE = 1600
     }
 

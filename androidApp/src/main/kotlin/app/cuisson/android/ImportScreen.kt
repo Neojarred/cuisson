@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.selection.toggleable
 import app.cuisson.domain.DraftRecipe
 import app.cuisson.domain.ExtractionTier
 import app.cuisson.domain.ExtractionWarning
@@ -45,12 +48,15 @@ fun ImportScreen(
     onImportAnyway: (ImportState.AlreadyHave) -> Unit = {},
     onTypedChanged: (String, String) -> Unit = { _, _ -> },
     onParseTyped: (String, String) -> Unit = { _, _ -> },
+    onOpenFile: () -> Unit = {},
+    onChoose: (ImportState.Found) -> Unit = {},
+    onSaveFound: (ImportState.Found) -> Unit = {},
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Box(Modifier.safeDrawingPadding()) {
         when (state) {
             is ImportState.AskingForUrl ->
-                AskForUrl(state.input, onUrlChanged, onSubmit, onCancel, onTypeInstead)
+                AskForUrl(state.input, onUrlChanged, onSubmit, onCancel, onTypeInstead, onOpenFile)
             is ImportState.TypingText -> TypeRecipe(
                 title = state.title,
                 body = state.body,
@@ -60,6 +66,8 @@ fun ImportScreen(
             )
             is ImportState.Working -> Working(state.url)
             is ImportState.Reviewing -> Review(state, onSave, onCancel)
+            is ImportState.ReadingFile -> Working("Reading the file")
+            is ImportState.Found -> Found(state, onChoose, onSaveFound, onCancel)
             is ImportState.Refused -> Message(
                 heading = "That site refused us",
                 body = "It answered ${state.status} rather than sending the page. This is " +
@@ -99,6 +107,7 @@ private fun AskForUrl(
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit,
     onTypeInstead: () -> Unit,
+    onOpenFile: () -> Unit,
 ) {
     Column(modifier = Modifier.padding(20.dp)) {
         Spacer(Modifier.height(16.dp))
@@ -121,6 +130,9 @@ private fun AskForUrl(
         Spacer(Modifier.height(24.dp))
         TextButton(onClick = onTypeInstead, contentPadding = PaddingValues(0.dp)) {
             Text("Paste or type the recipe instead")
+        }
+        TextButton(onClick = onOpenFile, contentPadding = PaddingValues(0.dp)) {
+            Text("Open a file from another app")
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -352,6 +364,79 @@ private fun Review(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(onClick = { onSave(draft) }) { Text("Save") }
+            TextButton(onClick = onCancel) { Text("Discard") }
+        }
+    }
+}
+
+/**
+ * The Review for a whole file. Everything new is ticked, everything already in the library is
+ * not, and a recipe that came out incomplete says so beside its name.
+ */
+@Composable
+private fun Found(
+    state: ImportState.Found,
+    onChoose: (ImportState.Found) -> Unit,
+    onSave: (ImportState.Found) -> Unit,
+    onCancel: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+            val count = state.items.size
+            Text(
+                text = if (count == 1) "1 recipe in this file" else "$count recipes in this file",
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            if (count > 1) {
+                val all = state.items.map { it.recipe.id }.toSet()
+                TextButton(
+                    onClick = { onChoose(state.copy(chosen = if (state.chosen == all) emptySet() else all)) },
+                    contentPadding = PaddingValues(0.dp),
+                ) { Text(if (state.chosen == all) "Choose none" else "Choose all") }
+            }
+        }
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            itemsIndexed(state.items, key = { _, it -> it.recipe.id.value }) { _, item ->
+                val recipe = item.recipe
+                val chosen = recipe.id in state.chosen
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = chosen, role = Role.Checkbox) {
+                            onChoose(
+                                state.copy(
+                                    chosen = if (it) state.chosen + recipe.id else state.chosen - recipe.id
+                                )
+                            )
+                        }
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                ) {
+                    Checkbox(checked = chosen, onCheckedChange = null)
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(recipe.title)
+                        Text(
+                            text = when {
+                                recipe.id in state.already -> "Already in Cuisson"
+                                recipe.ingredients.isEmpty() -> "No ingredients were found."
+                                recipe.steps.isEmpty() -> "No method was found."
+                                else -> "${recipe.ingredients.size} ingredients · ${recipe.steps.size} steps"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(onClick = { onSave(state) }, enabled = state.chosen.isNotEmpty()) {
+                Text(if (state.items.size == 1) "Save" else "Save ${state.chosen.size}")
+            }
             TextButton(onClick = onCancel) { Text("Discard") }
         }
     }
