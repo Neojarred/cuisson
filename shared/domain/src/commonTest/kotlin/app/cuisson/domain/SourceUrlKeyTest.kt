@@ -39,4 +39,25 @@ class SourceUrlKeyTest {
         assertNull(sourceUrlKey(null))
         assertNull(sourceUrlKey("  "))
     }
+
+    @Test
+    fun `a page named by its query is its own page`() {
+        assertNotEquals(sourceUrlKey("https://example.com/recipe.php?id=12"), sourceUrlKey("https://example.com/recipe.php?id=13"))
+        assertEquals(
+            sourceUrlKey("https://example.com/recipe.php?id=12&lang=fr"),
+            sourceUrlKey("https://www.example.com/recipe.php?utm_medium=x&lang=fr&id=12&fbclid=abc"),
+        )
+    }
+
+    @Test
+    fun `one video is one video however it was shared`() {
+        val video = sourceUrlKey("https://www.youtube.com/watch?v=aBcDeFgHi-1")
+        listOf(
+            "https://youtu.be/aBcDeFgHi-1?si=xyz",
+            "https://m.youtube.com/watch?app=desktop&v=aBcDeFgHi-1&t=30s",
+            "https://youtube.com/shorts/aBcDeFgHi-1",
+        ).forEach { assertEquals(video, sourceUrlKey(it), it) }
+        assertNotEquals(video, sourceUrlKey("https://www.youtube.com/watch?v=ZZcDeFgHi-1"))
+        assertNotEquals(video, sourceUrlKey("https://www.youtube.com/watch?v=abcdefghi-1"))
+    }
 }
