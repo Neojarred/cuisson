@@ -59,6 +59,8 @@ interface Words {
     val neverCooked: String
     fun without(names: String): String
     fun uses(count: Int, asked: Int): String
+    val needsNothingElse: String
+    fun alsoNeeds(names: List<String>, more: Int): String
     val needsReview: String
 
     // A recipe.
@@ -331,6 +333,9 @@ private object English : Words {
     override val neverCooked = "Never cooked"
     override fun without(names: String) = "Without $names"
     override fun uses(count: Int, asked: Int) = "Uses $count of $asked"
+    override val needsNothingElse = "Needs nothing else"
+    override fun alsoNeeds(names: List<String>, more: Int) =
+        "Also needs: ${names.joinToString(", ")}" + if (more > 0) " and $more more" else ""
     override val needsReview = "needs review"
 
     override val openOriginal = "Open the original page"
@@ -639,6 +644,9 @@ private object French : Words {
     override val neverCooked = "Jamais cuisinées"
     override fun without(names: String) = "Sans $names"
     override fun uses(count: Int, asked: Int) = "En utilise $count sur $asked"
+    override val needsNothingElse = "Ne demande rien d'autre"
+    override fun alsoNeeds(names: List<String>, more: Int) =
+        "Il faut aussi$NB: ${names.joinToString(", ")}" + if (more > 0) " et $more de plus" else ""
     override val needsReview = "à vérifier"
 
     override val openOriginal = "Ouvrir la page d'origine"

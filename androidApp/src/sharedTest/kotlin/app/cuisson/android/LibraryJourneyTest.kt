@@ -43,7 +43,10 @@ class LibraryJourneyTest : ScreenTest() {
         dontSee("Creamy pasta")
         tap("Clear")
         type("Search recipes and ingredients", "cream, pasta, leeks")
-        see("Uses 2 of 3")
+        see("Uses 2 of 3\nNeeds nothing else")
+        tap("Clear")
+        type("Search recipes and ingredients", "cream, leeks")
+        see("Uses 1 of 2\nAlso needs: pasta")
     }
 
     @Test

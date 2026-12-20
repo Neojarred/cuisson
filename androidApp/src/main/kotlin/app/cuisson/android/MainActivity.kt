@@ -133,11 +133,11 @@ class MainActivity : ComponentActivity() {
         val settings = Cuisson.settings(this)
         val measured = settings.observeMeasures()
         val cooked = repository.observeCookRecords()
-        val search = LibrarySearch()
         val shoppingLists = shopping.observeLists()
         // Ingredient names and aisles on a list follow the phone's language, since they
         // are what you read standing in the shop.
         val language = java.util.Locale.getDefault().language
+        val search = LibrarySearch(language = language)
 
         Cuisson.background.launch {
             // The duration reading changed, so every step is read again once.

@@ -202,6 +202,21 @@ class SearchTest {
     }
 
     @Test
+    fun `a list of what there is says what else each recipe needs`() {
+        val repo = shelf().apply {
+            save(recipe("omelette", "Omelette", listOf("3 eggs", "20 g butter", "Salt and pepper", "1 tbsp olive oil", "Chives (optional)")))
+            save(recipe("cake", "Cake", listOf("3 eggs", "20 g butter", "200 g flour", "200 g sugar")))
+        }
+        val english = repo.look("eggs, butter")
+        assertEquals(ids("omelette", "cake"), english.hits.take(2).map { it.recipe.id })
+        assertEquals(emptyList(), english.hits[0].missing)
+        assertEquals(2, english.hits[1].missing.size)
+        // Asked for in one language and named in the other.
+        val french = LibrarySearch(language = "fr").also { it.read(repo.all()) }.search("poulet, oignon")
+        assertEquals("lait de coco", french.hits.first { it.recipe.id.value == "curry" }.missing.single().lowercase())
+    }
+
+    @Test
     fun `never cooked`() {
         val repo = shelf()
         repo.logCook(RecipeId("soup"), 1, "c1")

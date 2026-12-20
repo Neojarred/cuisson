@@ -2,6 +2,7 @@ package app.cuisson.data
 
 import app.cuisson.domain.Recipe
 import app.cuisson.domain.RecipeId
+import app.cuisson.text.Aisle
 import app.cuisson.text.andItsFamily
 import app.cuisson.text.folded
 import app.cuisson.text.ingredientNamed
@@ -24,8 +25,15 @@ data class SearchMeaning(
     val unknown: List<String> = emptyList(),
 )
 
-/** [matched] is how many of the listed ingredients a recipe uses, when that was the question. */
-data class SearchHit(val recipe: Recipe, val matched: Int? = null)
+/**
+ * [matched] is how many of the listed ingredients a recipe uses, when that was the question,
+ * and [missing] is what else it asks for, in the recipe's own order with the spices last.
+ */
+data class SearchHit(
+    val recipe: Recipe,
+    val matched: Int? = null,
+    val missing: List<String> = emptyList(),
+)
 
 data class SearchResult(val hits: List<SearchHit>, val meaning: SearchMeaning)
 
@@ -37,12 +45,19 @@ data class SearchResult(val hits: List<SearchHit>, val meaning: SearchMeaning)
  *   is, not by how it was spelled.
  * - "rapide sans creme" and "chicken under 30 minutes" narrow by time and leave things out.
  * - "leeks, bacon, cream" is a list of what there is to cook with, so nothing has to match
- *   completely and the recipes using most of it come first.
+ *   completely. The recipes using most of it come first, then those that ask for least besides.
  *
  * No model is involved, only a few words it knows to look for. A word is forgiven a typo
  * only when it matches nothing as written, or "beef" would also find every beet.
  */
-class LibrarySearch(private val corrections: Map<String, String> = emptyMap()) {
+class LibrarySearch(
+    private val corrections: Map<String, String> = emptyMap(),
+    /** What a missing ingredient is named in. */
+    private val language: String = "en",
+) {
+
+    /** One thing a recipe cannot be made without. */
+    private class Need(val name: String, val kinds: List<String>, val words: List<String>)
 
     private class Entry(val recipe: Recipe) {
         val title = wordsOf(listOfNotNull(recipe.title, recipe.rawTitle))
@@ -50,6 +65,7 @@ class LibrarySearch(private val corrections: Map<String, String> = emptyMap()) {
         var lines: List<String> = emptyList()
         val notes = wordsOf(listOfNotNull(recipe.notes) + recipe.sourceNotes.map { it.text })
         var uses: Set<String> = emptySet()
+        var needs: List<Need> = emptyList()
         val everything: List<String> get() = title + tags + lines + notes
     }
 
@@ -65,10 +81,24 @@ class LibrarySearch(private val corrections: Map<String, String> = emptyMap()) {
     private fun entryFor(recipe: Recipe) = Entry(recipe).apply {
         // Both wordings, so a line renamed from "scallions" is still found by either.
         lines = wordsOf(recipe.ingredients.flatMap { listOfNotNull(it.rawText, it.amendment) })
-        uses = recipe.ingredients.flatMap { line ->
-            line.itemText?.let { resolveIngredient(it, corrections).ingredient }
-                ?.andItsFamily().orEmpty()
-        }.toSet()
+        val read = recipe.ingredients.mapNotNull { line ->
+            line.itemText?.let { line to resolveIngredient(it, corrections) }
+        }
+        uses = read.flatMap { (_, found) -> found.ingredient?.andItsFamily().orEmpty() }.toSet()
+        needs = read
+            .filter { (line, found) ->
+                !line.optional && found.shoppable &&
+                    found.ingredient?.andItsFamily().orEmpty().none { it in IN_EVERY_KITCHEN }
+            }
+            .distinctBy { (_, found) -> found.id }
+            .sortedBy { (_, found) -> found.aisle == Aisle.SPICES }
+            .map { (line, found) ->
+                Need(
+                    name = found.ingredient?.name(language) ?: found.name,
+                    kinds = found.ingredient?.andItsFamily().orEmpty(),
+                    words = wordsOf(listOfNotNull(line.rawText, line.amendment, found.name)),
+                )
+            }
     }
 
     /** [records] is only consulted for "never cooked". */
@@ -101,7 +131,14 @@ class LibrarySearch(private val corrections: Map<String, String> = emptyMap()) {
             val matched = scores.count { it > 0 }
             when {
                 asked.isList -> if (matched == 0) null
-                else Scored(SearchHit(recipe, matched), matched * 100 + scores.sum())
+                else {
+                    val missing = entry.needs.filter { need -> wants.none { it.covers(need) } }.map { it.name }
+                    // What is used counts first, then what else it needs, then how well it fits.
+                    Scored(
+                        SearchHit(recipe, matched, missing),
+                        matched * 10_000 - missing.size.coerceAtMost(99) * 100 + scores.sum().coerceAtMost(99),
+                    )
+                }
                 matched < wants.size -> null
                 else -> Scored(SearchHit(recipe), scores.sum())
             }
@@ -134,6 +171,12 @@ class LibrarySearch(private val corrections: Map<String, String> = emptyMap()) {
     private fun Entry.uses(want: Want): Boolean =
         if (want.kind != null) lines.any { it in want.kind || it.removeSuffix("s") in want.kind }
         else (want.ingredient != null && want.ingredient in uses) || want.isIn(lines)
+
+    private fun Want.covers(need: Need): Boolean = when {
+        kind != null -> need.words.any { it in kind || it.removeSuffix("s") in kind }
+        ingredient != null && ingredient in need.kinds -> true
+        else -> isIn(need.words)
+    }
 
     private fun Want.isIn(text: List<String>) =
         words.all { it.isIn(text) } || otherNames.any { name -> name.all { it.isIn(text) } }
@@ -219,6 +262,9 @@ private val JOINING = setOf(
 )
 
 private const val QUICK_MINUTES = 30
+
+/** Never worth saying is missing. Anything longer than this starts guessing at a pantry. */
+private val IN_EVERY_KITCHEN = setOf("salt", "black-pepper", "olive-oil", "vegetable-oil")
 
 private fun understand(query: String): Asked {
     var text = folded(query).replace('\'', ' ').replace('\u2019', ' ')

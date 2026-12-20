@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cuisson.data.LibraryOrder
 import app.cuisson.data.SearchMeaning
+import app.cuisson.data.SearchHit
 import app.cuisson.data.SearchResult
 import app.cuisson.domain.Recipe
 import androidx.compose.foundation.horizontalScroll
@@ -68,7 +69,7 @@ fun RecipeListScreen(
     onToggleTag: (String) -> Unit = {},
     readOnly: Boolean = false,
 ) {
-    val matched = result?.hits.orEmpty().associate { it.recipe.id to it.matched }
+    val hits = result?.hits.orEmpty().associateBy { it.recipe.id }
     val narrowed = query.isNotBlank() || chosenTags.isNotEmpty()
 
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -166,7 +167,7 @@ fun RecipeListScreen(
             } else {
                 LazyColumn {
                     items(recipes) { recipe ->
-                        RecipeRow(recipe, uses(matched[recipe.id], result), onClick = { onOpen(recipe) })
+                        RecipeRow(recipe, uses(hits[recipe.id], result), onClick = { onOpen(recipe) })
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
@@ -251,10 +252,17 @@ private fun meaningOf(meaning: SearchMeaning): String? = listOfNotNull(
     meaning.without.takeIf { it.isNotEmpty() }?.let { words.without(it.joinToString(", ")) },
 ).joinToString(" · ").takeIf { it.isNotEmpty() }
 
-private fun uses(matched: Int?, result: SearchResult?): String? {
+/** For a list of what there is: how much of it a recipe uses, and what it still needs. */
+private fun uses(hit: SearchHit?, result: SearchResult?): String? {
     val asked = result?.meaning?.have?.size ?: return null
-    return matched?.let { words.uses(it, asked) }
+    val matched = hit?.matched ?: return null
+    val missing = hit.missing
+    val besides = if (missing.isEmpty()) words.needsNothingElse
+    else words.alsoNeeds(missing.take(MISSING_SHOWN), (missing.size - MISSING_SHOWN).coerceAtLeast(0))
+    return words.uses(matched, asked) + "\n" + besides
 }
+
+private const val MISSING_SHOWN = 3
 
 @Composable
 private fun EmptyLibrary() {

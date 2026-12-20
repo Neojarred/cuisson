@@ -17,7 +17,7 @@ class SearchReportTest {
             val found = search.search(query)
             println("SEARCH  $query  ${found.meaning}")
             found.hits.take(6).forEach {
-                println("SEARCH      ${it.matched ?: " "} ${it.recipe.title} (${it.recipe.timings.totalMinutes})")
+                println("SEARCH      ${it.matched ?: " "} ${it.recipe.title} (${it.recipe.timings.totalMinutes}) ${it.missing}")
             }
             if (found.hits.size > 6) println("SEARCH      and ${found.hits.size - 6} more")
         }
