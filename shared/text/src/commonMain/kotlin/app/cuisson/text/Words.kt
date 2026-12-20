@@ -215,6 +215,7 @@ interface Words {
     val fromPage: String
     val fromModel: String
     val fromPageText: String
+    val fromCaption: String
     val typedIn: String
     val notARecipe: String
     val fileTooLarge: String
@@ -498,6 +499,7 @@ private object English : Words {
     override val fromPage = "read from the page"
     override val fromModel = "assembled by a model"
     override val fromPageText = "page text only"
+    override val fromCaption = "from the caption"
     override val typedIn = "typed in"
     override val notARecipe = "That could not be read as a recipe."
     override val fileTooLarge =
@@ -798,6 +800,7 @@ private object French : Words {
     override val fromPage = "lue dans la page"
     override val fromModel = "assemblée par un modèle"
     override val fromPageText = "texte de la page seulement"
+    override val fromCaption = "d'après la légende"
     override val typedIn = "écrite à la main"
     override val notARecipe = "Impossible d'y lire une recette."
     override val fileTooLarge =

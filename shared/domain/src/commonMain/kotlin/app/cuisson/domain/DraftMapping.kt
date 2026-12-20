@@ -18,7 +18,11 @@ fun DraftRecipe.toRecipe(id: String, now: Instant, untitled: String = "Untitled 
     title = title.ifBlank { untitled },
     rawTitle = rawTitle?.takeIf { it != title },
     source = Source(
-        kind = if (sourceUrl != null) SourceKind.WEB else SourceKind.PASTED_TEXT,
+        kind = when {
+            tier == ExtractionTier.CAPTION -> SourceKind.SOCIAL
+            sourceUrl != null -> SourceKind.WEB
+            else -> SourceKind.PASTED_TEXT
+        },
         url = sourceUrl,
         name = sourceName,
     ),

@@ -123,4 +123,23 @@ class ImportPipelineTest {
             .importUrl("example.com/onion-soup")
         assertIs<ImportOutcome.Ready>(outcome)
     }
+
+    @Test
+    fun `a pasted sentence with a full stop is not an address`() = runTest {
+        val outcome = ImportPipeline(RecipeFetcher(HttpClient(serving("never fetched")))).importUrl("Beat 2 eggs. Fry them.")
+        assertIs<ImportOutcome.NotAUrl>(outcome)
+    }
+
+    @Test
+    fun `a video's description is read as a caption`() = runTest {
+        val page = """<html><head><meta property="og:title" content="Best Omelette"><meta property="og:image" content="https://i.example/x.jpg"></head>
+            <script>var x = {"videoDetails":{"shortDescription":"INGREDIENTS\n3 eggs\n10 g \"good\" butter\n\nMETHOD\nBeat the eggs.\nFry for 2 minutes."}};</script></html>"""
+        val outcome = ImportPipeline(RecipeFetcher(HttpClient(serving(page)))).fromHtml(page, "https://www.youtube.com/watch?v=1")
+        val draft = assertIs<ImportOutcome.NeedsWork>(outcome).draft
+        assertEquals("Best Omelette", draft.title)
+        assertEquals(listOf("3 eggs", "10 g \"good\" butter"), draft.ingredientTexts)
+        assertEquals(2, draft.steps.size)
+        assertEquals("https://i.example/x.jpg", draft.imageUrl)
+        assertEquals(app.cuisson.domain.ExtractionTier.CAPTION, draft.tier)
+    }
 }

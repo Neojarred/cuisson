@@ -1,6 +1,8 @@
 package app.cuisson.importer
 
 import app.cuisson.domain.DraftRecipe
+import app.cuisson.domain.ExtractionTier
+import com.fleeksoft.ksoup.Ksoup
 
 /**
  * Turns something the user handed us into a Draft Recipe, ready for the Review.
@@ -12,13 +14,24 @@ import app.cuisson.domain.DraftRecipe
  */
 class ImportPipeline(val fetcher: RecipeFetcher) {
 
-    suspend fun importUrl(rawUrl: String): ImportOutcome =
-        when (val fetched = fetcher.fetch(rawUrl)) {
+    suspend fun importUrl(rawUrl: String): ImportOutcome {
+        // A caption often ends with a link to somewhere else. When the recipe is already in
+        // the text, the text is what was meant.
+        if (TextRecipeParser.holdsARecipe(rawUrl)) {
+            val address = addressIn(rawUrl)
+            val written = TextRecipeParser.parse(rawUrl, caption = address != null)
+            return ImportOutcome.NeedsWork(
+                if (address == null) written
+                else written.copy(sourceUrl = address, tier = ExtractionTier.CAPTION)
+            )
+        }
+        return when (val fetched = fetcher.fetch(rawUrl)) {
             is FetchResult.Success -> fromHtml(fetched.html, fetched.finalUrl)
             is FetchResult.Blocked -> ImportOutcome.Blocked(fetched.status, fetched.url)
             is FetchResult.Failed -> ImportOutcome.Failed(fetched.status, fetched.reason)
             is FetchResult.NotAUrl -> ImportOutcome.NotAUrl(fetched.input)
         }
+    }
 
     /**
      * Text somebody typed, pasted, or shared as a selection from another app.
@@ -39,6 +52,12 @@ class ImportPipeline(val fetcher: RecipeFetcher) {
         // because at least its ingredients came from the publisher's own markup.
         if (structured != null && structured.ingredientLines.isNotEmpty()) {
             return ImportOutcome.NeedsWork(structured)
+        }
+        captionIn(html, Ksoup.parse(html), sourceUrl)?.let { caption ->
+            val written = TextRecipeParser.parse(caption.text, caption.title?.let(::cleanText), caption = true)
+            return ImportOutcome.NeedsWork(
+                written.copy(sourceUrl = sourceUrl, imageUrl = caption.imageUrl, tier = ExtractionTier.CAPTION)
+            )
         }
         return ImportOutcome.NeedsWork(PageTextExtractor.extract(html, sourceUrl))
     }

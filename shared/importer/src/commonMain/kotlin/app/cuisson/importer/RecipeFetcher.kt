@@ -64,8 +64,9 @@ class RecipeFetcher(private val client: HttpClient) {
 
     /** People paste addresses with no scheme, and share sheets deliver text around them. */
     private fun normalise(raw: String): String? {
-        val candidate = URL_IN_TEXT.find(raw.trim())?.value ?: raw.trim()
-        if (candidate.isEmpty()) return null
+        val candidate = addressIn(raw) ?: raw.trim()
+        // "Beat 2 eggs. Fry." has a dot in it and is not an address.
+        if (candidate.isEmpty() || candidate.any { it.isWhitespace() }) return null
         val withScheme = when {
             candidate.startsWith("http://") || candidate.startsWith("https://") -> candidate
             else -> "https://$candidate"
@@ -91,10 +92,12 @@ class RecipeFetcher(private val client: HttpClient) {
          * rate limiting. "This site refused us" is actionable. "Import failed" is not.
          */
         val BLOCKING_STATUSES = setOf(401, 402, 403, 405, 406, 429, 451)
-
-        val URL_IN_TEXT = Regex("""https?://\S+""")
     }
 }
+
+/** The first web address in [text], without the punctuation of the sentence around it. */
+internal fun addressIn(text: String): String? =
+    Regex("""https?://\S+""").find(text)?.value?.trimEnd('.', ',', ')', '"', '\u00bb', '!')
 
 sealed interface FetchResult {
     data class Success(val html: String, val finalUrl: String) : FetchResult

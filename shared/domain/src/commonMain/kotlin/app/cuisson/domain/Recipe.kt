@@ -83,6 +83,9 @@ enum class ExtractionTier {
     /** Nothing could be extracted, so the page text was kept for the user to salvage. */
     PAGE_TEXT,
 
+    /** The words under a video or photo, sorted by how they are written. */
+    CAPTION,
+
     /** Typed in by the user. */
     HAND_WRITTEN,
 }

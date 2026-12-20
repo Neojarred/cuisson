@@ -488,6 +488,7 @@ private fun describe(draft: DraftRecipe): String {
         ExtractionTier.SITE_RULE -> words.fromPage
         ExtractionTier.MODEL -> words.fromModel
         ExtractionTier.PAGE_TEXT -> words.fromPageText
+        ExtractionTier.CAPTION -> words.fromCaption
         ExtractionTier.HAND_WRITTEN -> words.typedIn
     }
     return parts.joinToString(" · ")

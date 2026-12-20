@@ -138,4 +138,99 @@ class TextRecipeParserTest {
         assertTrue(ExtractionWarning.NO_INGREDIENTS in draft.warnings)
         assertTrue(ExtractionWarning.NO_STEPS in draft.warnings)
     }
+
+    @Test
+    fun `reads a caption with its emoji and hashtags`() {
+        val draft = TextRecipeParser.parse(
+            """
+            Creamy lemon pasta 🍝🔥
+            Serves 4
+            Prep: 10 min | Cook: 20 min
+
+            📝 Ingredients:
+            ✅ 400g pasta
+            ✅ 2 lemons
+            For the topping:
+            👉 50g pistachios, chopped
+
+            👨‍🍳 Method:
+            1️⃣ Boil the pasta for 10 minutes.
+            2️⃣ Toss with the lemon 😋
+            ————
+            #pasta #easyrecipe #foodtok
+            """.trimIndent()
+        )
+        assertEquals("Creamy lemon pasta", draft.title)
+        assertEquals("4", draft.servingsText)
+        assertEquals(listOf(10, 20, 30), listOf(draft.prepMinutes, draft.cookMinutes, draft.totalMinutes))
+        assertEquals(
+            listOf("400g pasta" to null, "2 lemons" to null, "50g pistachios, chopped" to "For the topping"),
+            draft.ingredientLines.map { it.text to it.group },
+        )
+        assertEquals(listOf("Boil the pasta for 10 minutes.", "Toss with the lemon"), draft.steps.map { it.text })
+    }
+
+    @Test
+    fun `reads a caption that arrives as one line`() {
+        val draft = TextRecipeParser.parse(
+            "Gâteau au yaourt Ingrédients : 1 yaourt, 3 oeufs, 1,5 dl d'huile, sel " +
+                "Préparation : 1. Mélanger le tout. 2. Cuire 35 minutes à 180°C."
+        )
+        assertEquals("Gâteau au yaourt", draft.title)
+        assertEquals(listOf("1 yaourt", "3 oeufs", "1,5 dl d'huile", "sel"), draft.ingredientTexts)
+        assertEquals(listOf("Mélanger le tout.", "Cuire 35 minutes à 180°C."), draft.steps.map { it.text })
+    }
+
+    @Test
+    fun `a step that opens with a number keeps it`() {
+        val draft = TextRecipeParser.parse("Eggs\n2 eggs\nMethod\n30 minutes before serving, take them out.\n2-3 minutes is enough to fry them.")
+        assertEquals(
+            listOf("30 minutes before serving, take them out.", "2-3 minutes is enough to fry them."),
+            draft.steps.map { it.text },
+        )
+    }
+
+    @Test
+    fun `tells a recipe from a link with words around it`() {
+        assertTrue(!TextRecipeParser.holdsARecipe("Look at this one!\nhttps://example.com/recipe\nSo good"))
+        assertTrue(TextRecipeParser.holdsARecipe("Eggs\n2 eggs\n10 g butter\nFry. More at https://example.com"))
+    }
+
+    @Test
+    fun `links and credits and keywords under a video are not ingredients`() {
+        val draft = TextRecipeParser.parse(
+            """
+            The creamiest sauce you will ever make in fifteen minutes flat
+            My whisk - https://shop.example/whisk
+
+            Ingrédients
+            500g pasta
+            1 tsp olive oil
+            Seasoning to taste
+
+            Les étapes
+            1)Boil the pasta until it is nearly done and drain it.
+            CUISSON : 35min à 180°, en surveillant
+
+            pasta, easy pasta, creamy pasta, quick dinner, pasta recipe
+            """.trimIndent(),
+            providedTitle = "Creamy pasta 🍝 #shorts #pasta",
+            caption = true,
+        )
+        assertEquals("Creamy pasta", draft.title)
+        assertEquals(listOf("500g pasta", "1 tsp olive oil", "Seasoning to taste"), draft.ingredientTexts)
+        assertEquals("Boil the pasta until it is nearly done and drain it.", draft.steps.first().text)
+        assertEquals(35, draft.cookMinutes)
+        assertTrue(draft.sourceNotes.any { "shop.example" in it.text })
+    }
+
+    @Test
+    fun `pour is a verb in English and a count of people in French`() {
+        val english = TextRecipeParser.parse("Custard\nMethod\nPour 200 ml milk\nStir it well.")
+        assertEquals(null, english.servingsText)
+        assertEquals(listOf("Pour 200 ml milk", "Stir it well."), english.steps.map { it.text })
+        listOf("Pour 4 personnes" to "4 personnes", "Pour 4 \u00e0 6 personnes" to "4 \u00e0 6 personnes").forEach { (line, servings) ->
+            assertEquals(servings, TextRecipeParser.parse("Flan\n$line\n3 oeufs").servingsText)
+        }
+    }
 }
