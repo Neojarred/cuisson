@@ -26,6 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
@@ -56,20 +58,20 @@ fun EditRecipeScreen(
     onDelete: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    var title by remember(recipe.id) { mutableStateOf(recipe.title) }
-    var servings by remember(recipe.id) {
+    var title by rememberSaveable(recipe.id) { mutableStateOf(recipe.title) }
+    var servings by rememberSaveable(recipe.id) {
         mutableStateOf(recipe.servings?.count?.asPlainNumber().orEmpty())
     }
-    var servingsUnit by remember(recipe.id) {
+    var servingsUnit by rememberSaveable(recipe.id) {
         mutableStateOf(recipe.servings?.unit.orEmpty())
     }
-    var totalMinutes by remember(recipe.id) {
+    var totalMinutes by rememberSaveable(recipe.id) {
         mutableStateOf(recipe.timings.totalMinutes?.toString().orEmpty())
     }
-    var myNote by remember(recipe.id) { mutableStateOf(recipe.notes.orEmpty()) }
-    var confirmingDelete by remember { mutableStateOf(false) }
+    var myNote by rememberSaveable(recipe.id) { mutableStateOf(recipe.notes.orEmpty()) }
+    var confirmingDelete by rememberSaveable { mutableStateOf(false) }
 
-    val ingredients = remember(recipe.id) {
+    val ingredients = rememberSaveable(recipe.id, saver = LINES) {
         mutableStateListOf<EditableLine>().apply {
             addAll(
                 recipe.ingredients.map {
@@ -78,7 +80,7 @@ fun EditRecipeScreen(
             )
         }
     }
-    val steps = remember(recipe.id) {
+    val steps = rememberSaveable(recipe.id, saver = LINES) {
         mutableStateListOf<EditableLine>().apply {
             addAll(recipe.steps.map { EditableLine(it.sourceText, it.text, "") })
         }
@@ -118,6 +120,9 @@ fun EditRecipeScreen(
                             ?: emptyList(),
                     )
                 },
+                // Saving here is the review. The flag would otherwise follow the recipe forever,
+                // however carefully it had been corrected.
+                extraction = recipe.extraction.copy(needsReview = false),
                 updatedAt = Clock.System.now(),
             )
         )
@@ -274,6 +279,16 @@ private data class EditableLine(
 
     val isAmended: Boolean get() = source != null && text.trim() != source
 }
+
+/** Half an hour of retyping a recipe must not be lost to turning the phone. */
+private val LINES = listSaver<SnapshotStateList<EditableLine>, String?>(
+    save = { lines -> lines.flatMap { listOf(it.source, it.text, it.section) } },
+    restore = { flat ->
+        mutableStateListOf<EditableLine>().apply {
+            flat.chunked(3).forEach { add(EditableLine(it[0], it[1].orEmpty(), it[2].orEmpty())) }
+        }
+    },
+)
 
 private fun SnapshotStateList<EditableLine>.usable(): List<EditableLine> =
     filter { it.text.isNotBlank() }.map { it.copy(text = it.text.trim()) }

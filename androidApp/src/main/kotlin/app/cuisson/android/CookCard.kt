@@ -3,6 +3,7 @@ package app.cuisson.android
 import app.cuisson.domain.Recipe
 import app.cuisson.domain.SourceNote
 import app.cuisson.text.StepSplitter
+import app.cuisson.text.durationInStep
 
 /**
  * One screenful of cooking.
@@ -47,17 +48,16 @@ fun cookCardsFor(recipe: Recipe, splitLongSteps: Boolean = true): List<CookCard>
                 text = text,
                 // The timer belongs to the part of the step that mentions the duration,
                 // not to all of them: a step split into four should not offer four timers.
-                durationSeconds = step.durationSeconds?.takeIf { mentionsTime(text) },
+                // Read with the same parser that read the step. A second, simpler pattern
+                // here once hid every time it did not know, "5 more minutes" among them.
+                durationSeconds = if (parts.size == 1) step.durationSeconds
+                else durationInStep(text),
                 notes = referencedIn(text).mapNotNull(notesByLabel::get),
                 timerId = "${step.id}-$part",
             )
         }
     }
 }
-
-private fun mentionsTime(text: String): Boolean =
-    Regex("""\d+\s*(second|sec|minute|min|hour|hr)""", RegexOption.IGNORE_CASE)
-        .containsMatchIn(text)
 
 private fun referencedIn(text: String): List<String> =
     Regex("""\bnote\s*(\d+[a-z]?)\b""", RegexOption.IGNORE_CASE)

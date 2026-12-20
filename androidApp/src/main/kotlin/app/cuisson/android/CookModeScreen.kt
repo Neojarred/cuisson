@@ -38,6 +38,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +53,11 @@ import androidx.compose.ui.unit.sp
 import app.cuisson.domain.Recipe
 import app.cuisson.text.scaleIngredient
 import kotlinx.coroutines.delay
+
+private val TICKED = listSaver<SnapshotStateMap<String, Boolean>, String>(
+    save = { map -> map.filterValues { it }.keys.toList() },
+    restore = { ids -> mutableStateMapOf<String, Boolean>().apply { ids.forEach { put(it, true) } } },
+)
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -66,7 +74,8 @@ fun CookModeScreen(
     val cards = remember(recipe) { cookCardsFor(recipe) }
     val pager = rememberPagerState { cards.size }
     var showIngredients by remember { mutableStateOf(false) }
-    val ticked = remember { mutableStateMapOf<String, Boolean>() }
+    // Saved, because the phone gets turned and the oven takes longer than Android's patience.
+    val ticked = rememberSaveable(saver = TICKED) { mutableStateMapOf<String, Boolean>() }
 
     val timers = runningTimers()
     val mine = remember(timers, cards) {

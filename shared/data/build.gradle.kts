@@ -13,6 +13,12 @@ kotlin {
     }
     jvm()
 
+    // Compiled from the start so nothing gets in here that an iPhone could not run. The
+    // Mac target exists to run the tests on Kotlin/Native without a simulator.
+    iosArm64()
+    iosSimulatorArm64()
+    macosArm64()
+
     sourceSets {
         commonMain.dependencies {
             implementation(project(":shared:domain"))
@@ -24,6 +30,9 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.sqldelight.android.driver)
+        }
+        appleMain.dependencies {
+            implementation(libs.sqldelight.native.driver)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

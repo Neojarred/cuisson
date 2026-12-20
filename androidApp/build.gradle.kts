@@ -13,6 +13,7 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -23,8 +24,27 @@ android {
         release {
             isMinifyEnabled = false
         }
+        // What the tests run as. Android's connected tests uninstall the app they tested when
+        // they finish, library and all, so they must never be the app somebody keeps their
+        // recipes in. A different application id makes that impossible rather than unlikely.
+        create("journey") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".journey"
+            matchingFallbacks += "debug"
+        }
     }
+    testBuildType = "journey"
 
+    // The screens, driven on the JVM with Android's own resources. See src/test.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        animationsDisabled = true
+    }
+    // One set of journeys, run on the JVM for speed and on an emulator for the truth.
+    sourceSets {
+        getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
+        getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")
+    }
 }
 
 dependencies {
@@ -45,4 +65,19 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
+
+    "journeyImplementation"(libs.compose.ui.tooling)
+    "journeyImplementation"(libs.compose.ui.test.manifest)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.espresso.core)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.junit)
+
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.espresso.core)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }

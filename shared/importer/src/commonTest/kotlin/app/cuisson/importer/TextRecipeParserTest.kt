@@ -83,7 +83,7 @@ class TextRecipeParserTest {
     }
 
     @Test
-    fun `bullets and step numbers are the writer's, not the recipe's`() {
+    fun `bullets and step numbers are the writer's not the recipe's`() {
         val draft = TextRecipeParser.parse(
             """
             Soup
@@ -111,7 +111,7 @@ class TextRecipeParserTest {
     }
 
     @Test
-    fun `a sentence mentioning preparation is a step, not a heading`() {
+    fun `a sentence mentioning preparation is a step not a heading`() {
         val draft = TextRecipeParser.parse(
             "Stew\n1 kg beef\nThe preparation of the beef matters more than the cooking of it."
         )

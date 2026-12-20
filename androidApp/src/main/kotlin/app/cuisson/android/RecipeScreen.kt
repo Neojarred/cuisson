@@ -59,6 +59,7 @@ fun RecipeScreen(
     onFile: (Chapter) -> Unit = {},
     onCook: (Double) -> Unit = {},
     onEdit: () -> Unit = {},
+    onOpenSource: (String) -> Unit = {},
     lists: List<ShoppingListSummary> = emptyList(),
     onAddToList: (ShoppingListSummary, Double?) -> Unit = { _, _ -> },
     onNewListWith: (String, Double?) -> Unit = { _, _ -> },
@@ -106,6 +107,17 @@ fun RecipeScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                recipe.source.url?.let { url ->
+                    Text(
+                        text = url.removePrefix("https://").removePrefix("http://")
+                            .removePrefix("www.").substringBefore('/'),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clickable(onClickLabel = "Open the original page") { onOpenSource(url) }
+                            .padding(vertical = 8.dp),
+                    )
+                }
                 if (cookCount > 0) {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -147,6 +159,13 @@ fun RecipeScreen(
                             modifier = Modifier.weight(1f),
                         ) { Text("File in", maxLines = 1) }
                     }
+                }
+                // Before the ingredients, because "use half the sugar" is only useful to
+                // someone who has not weighed the sugar yet.
+                recipe.notes?.takeIf { it.isNotBlank() }?.let { note ->
+                    Spacer(Modifier.height(24.dp))
+                    SectionHeading("Your note")
+                    Text(note, style = MaterialTheme.typography.bodyLarge)
                 }
                 Spacer(Modifier.height(30.dp))
                 SectionHeading("Ingredients")
@@ -440,7 +459,7 @@ private fun StepRow(number: Int, step: Step, captured: Set<String>) {
             step.durationSeconds?.let { seconds ->
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${seconds / 60} MIN TIMER",
+                    text = timerText(seconds),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -482,6 +501,13 @@ private fun cookingRecord(count: Int, lastCooked: Long?): String {
         }
     }
     return listOfNotNull(times, last?.let { "last $it" }).joinToString(" · ").uppercase()
+}
+
+private fun timerText(seconds: Int): String = when {
+    seconds < 60 -> "$seconds SEC TIMER"
+    seconds < 3600 -> "${seconds / 60} MIN TIMER"
+    seconds % 3600 == 0 -> "${seconds / 3600} H TIMER"
+    else -> "${seconds / 3600} H ${seconds % 3600 / 60} TIMER"
 }
 
 private fun subtitleFor(recipe: Recipe): String {

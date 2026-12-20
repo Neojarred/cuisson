@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
     private var openId by mutableStateOf<RecipeId?>(null)
     private var query by mutableStateOf("")
     private var tab by mutableStateOf(Tab.Recipes)
-    private var openCookbook by mutableStateOf<Cookbook?>(null)
+    private var openCookbookId by mutableStateOf<String?>(null)
     private var editing by mutableStateOf(false)
 
     /**
@@ -48,7 +48,9 @@ class MainActivity : ComponentActivity() {
      * storage permission.
      */
     private val exportTo = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
+        // Not application/zip, although that is what it is: told that, Android's save dialog
+        // "corrects" the name to .cuisson.zip.
+        ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri -> uri?.let(::writeExport) }
 
     private val restoreFrom = registerForActivityResult(
@@ -57,6 +59,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            // "Open it" from the import screen lands here when this activity was not already
+            // running, so the recipe has to be read in both places.
+            openFrom(intent)
+        } else {
+            openId = savedInstanceState.getString(STATE_RECIPE)?.let(::RecipeId)
+            openCookbookId = savedInstanceState.getString(STATE_COOKBOOK)
+            query = savedInstanceState.getString(STATE_QUERY).orEmpty()
+            editing = savedInstanceState.getBoolean(STATE_EDITING)
+            tab = savedInstanceState.getString(STATE_TAB)
+                ?.let { name -> Tab.entries.firstOrNull { it.name == name } } ?: Tab.Recipes
+        }
         val repository = Cuisson.repository(this)
         val recipes = repository.observeAll()
         val cookbooks = repository.observeCookbooks()
@@ -84,6 +98,7 @@ class MainActivity : ComponentActivity() {
                 val shelf by cookbooks.collectAsStateWithLifecycle(emptyList())
                 val lists by shoppingLists.collectAsStateWithLifecycle(emptyList())
                 val open = library.firstOrNull { it.id == openId }
+                val openedCookbook = shelf.firstOrNull { it.id == openCookbookId }
 
                 val shown by produceState(library, library, query) {
                     value = if (query.isBlank()) {
@@ -104,6 +119,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onDelete = {
                             repository.delete(open.id)
+                            ImageStore(applicationContext).delete(open.id.value)
                             editing = false
                             openId = null
                         },
@@ -132,6 +148,12 @@ class MainActivity : ComponentActivity() {
                             CookModeActivity.start(this@MainActivity, open.id, factor)
                         },
                         onEdit = { editing = true },
+                        onOpenSource = { url ->
+                            // No browser at all is rare but real, and must not crash.
+                            runCatching {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        },
                         lists = lists,
                         onAddToList = { list, servings ->
                             Toast.makeText(this@MainActivity, "Added to ${list.name}", Toast.LENGTH_SHORT).show()
@@ -152,9 +174,8 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    openCookbook != null -> {
-                        val cookbook = shelf.firstOrNull { it.id == openCookbook?.id }
-                            ?: openCookbook!!
+                    openedCookbook != null -> {
+                        val cookbook = openedCookbook
                         val chapters by remember(cookbook.id) {
                             repository.observeChapters(cookbook.id)
                         }.collectAsStateWithLifecycle(emptyList())
@@ -189,12 +210,12 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onDeleteCookbook = {
-                                openCookbook = null
+                                openCookbookId = null
                                 Cuisson.background.launch {
                                     repository.deleteCookbook(cookbook.id)
                                 }
                             },
-                            onBack = { openCookbook = null },
+                            onBack = { openCookbookId = null },
                         )
                     }
 
@@ -243,7 +264,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onExport = { exportTo.launch("cuisson-${java.time.LocalDate.now()}.cuisson") },
                             onRestore = { restoreFrom.launch(arrayOf("*/*")) },
-                            onOpenCookbook = { openCookbook = it },
+                            onOpenCookbook = { openCookbookId = it.id },
                             onCreateCookbook = { name ->
                                 Cuisson.background.launch {
                                     repository.createCookbook(
@@ -345,12 +366,38 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra(EXTRA_OPEN_RECIPE)?.let { openId = RecipeId(it) }
+        openFrom(intent)
+    }
+
+    private fun openFrom(intent: Intent?) {
+        val id = intent?.getStringExtra(EXTRA_OPEN_RECIPE) ?: return
+        openId = RecipeId(id)
+        editing = false
+    }
+
+    /**
+     * Where the reader was. Turning the phone rebuilds this activity, and so does coming back
+     * to Cuisson after Android reclaimed its memory, which is what happens while something is
+     * in the oven.
+     */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_RECIPE, openId?.value)
+        outState.putString(STATE_COOKBOOK, openCookbookId)
+        outState.putString(STATE_QUERY, query)
+        outState.putBoolean(STATE_EDITING, editing)
+        outState.putString(STATE_TAB, tab.name)
     }
 
     companion object {
         /** Set when arriving from the import screen to show a recipe already saved. */
         const val EXTRA_OPEN_RECIPE = "openRecipe"
+
+        private const val STATE_RECIPE = "recipe"
+        private const val STATE_COOKBOOK = "cookbook"
+        private const val STATE_QUERY = "query"
+        private const val STATE_EDITING = "editing"
+        private const val STATE_TAB = "tab"
     }
 }
 

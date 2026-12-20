@@ -44,7 +44,7 @@ class ImportPipelineTest {
     }
 
     @Test
-    fun `a site that refuses us is reported as blocked, not as a failure`() = runTest {
+    fun `a site that refuses us is reported as blocked not as a failure`() = runTest {
         // Two large publishers answered 402 to a perfectly ordinary request while this
         // was being written. The user can do nothing about it, so saying "import failed"
         // would send them looking for a problem at their end.
@@ -88,7 +88,7 @@ class ImportPipelineTest {
     }
 
     @Test
-    fun `a thin recipe is kept over the page text, because its markup was real`() = runTest {
+    fun `a thin recipe is kept over the page text because its markup was real`() = runTest {
         val page = """
             <!doctype html><html><head>
             <script type="application/ld+json">

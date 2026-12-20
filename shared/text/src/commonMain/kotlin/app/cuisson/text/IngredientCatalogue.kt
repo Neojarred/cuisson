@@ -107,7 +107,7 @@ object IngredientCatalogue {
         all.forEach { ingredient ->
             (listOf(ingredient.english, ingredient.french) + ingredient.aliases).forEach {
                 val key = ingredientKey(it)
-                if (key.isNotEmpty()) putIfAbsent(key, ingredient.id)
+                if (key.isNotEmpty() && key !in this) put(key, ingredient.id)
             }
         }
     }

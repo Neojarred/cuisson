@@ -37,6 +37,11 @@ object Cuisson {
         return repository
     }
 
+    /** Tests run many libraries in one process, and each has to start from its own. */
+    internal fun forget() {
+        database = null
+    }
+
     fun exports(context: Context): LibraryExport {
         val recipes = repository(context)
         return LibraryExport(database!!, recipes)

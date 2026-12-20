@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 class IngredientParserTest {
 
     @Test
-    fun `an amount, a unit and a name`() {
+    fun `an amount a unit and a name`() {
         val parsed = parseIngredient("200 g mushrooms")
         assertEquals(200.0, parsed.quantityMin)
         assertEquals("g", parsed.unit)
@@ -153,7 +153,7 @@ class IngredientParserTest {
      * Unread, it put an item called "c. whole milk" on a shopping list.
      */
     @Test
-    fun `c dot is a cup, and c dot a s dot is a tablespoon`() {
+    fun `c dot is a cup and c dot a s dot is a tablespoon`() {
         val milk = parseIngredient("2 c. whole milk")
         assertEquals("cup", milk.unit)
         assertEquals("whole milk", milk.item)

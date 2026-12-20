@@ -251,7 +251,7 @@ private fun itemFrom(
         else -> parts.dropLast(1).joinToString(", ") + (if (french) " et " else ", and ") + parts.last()
     }
     val basis = buildString {
-        tally.counts.toSortedMap().forEach { (unit, amount) -> append("$unit=${round1(amount)};") }
+        tally.counts.entries.sortedBy { it.key }.forEach { (unit, amount) -> append("$unit=${round1(amount)};") }
         if (tally.hasGrams) append("g=${round1(tally.grams)};")
         if (tally.hasMillilitres) append("ml=${round1(tally.millilitres)};")
     }

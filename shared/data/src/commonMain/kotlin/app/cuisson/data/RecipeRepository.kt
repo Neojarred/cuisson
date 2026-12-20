@@ -250,7 +250,11 @@ class RecipeRepository(private val database: CuissonDatabase) {
     fun replace(recipe: Recipe) {
         // Cleared rather than kept, because save fills in only what is missing and an
         // edited step needs its old reading thrown away before the new one is taken.
-        val timed = recipe.copy(steps = recipe.steps.map { it.copy(durationSeconds = null) })
+        // The ingredient parse is the same story: confidence zero means "not read yet".
+        val timed = recipe.copy(
+            steps = recipe.steps.map { it.copy(durationSeconds = null) },
+            ingredients = recipe.ingredients.map { it.copy(parseConfidence = 0f) },
+        )
         database.transaction {
             queries.deleteIngredientsOf(recipe.id.value)
             queries.deleteStepsOf(recipe.id.value)

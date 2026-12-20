@@ -36,7 +36,13 @@ class ImportActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handle(intent)
+        val typed = savedInstanceState?.getStringArray(STATE_TYPED)
+        val address = savedInstanceState?.getString(STATE_ADDRESS)
+        when {
+            typed != null -> state = ImportState.TypingText(typed[0], typed[1])
+            address != null -> state = ImportState.AskingForUrl(address)
+            else -> handle(intent)
+        }
 
         setContent {
             CuissonTheme {
@@ -66,6 +72,17 @@ class ImportActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handle(intent)
+    }
+
+    /** A recipe typed out by hand is the one thing here that cannot be fetched again. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        when (val now = state) {
+            is ImportState.TypingText ->
+                outState.putStringArray(STATE_TYPED, arrayOf(now.title, now.body))
+            is ImportState.AskingForUrl -> outState.putString(STATE_ADDRESS, now.input)
+            else -> Unit
+        }
     }
 
     private fun handle(intent: Intent?) {
@@ -233,6 +250,8 @@ class ImportActivity : ComponentActivity() {
 }
 
 private const val IMPORT_LOG = "CuissonImport"
+private const val STATE_TYPED = "typed"
+private const val STATE_ADDRESS = "address"
 
 sealed interface ImportState {
     data class AskingForUrl(val input: String) : ImportState

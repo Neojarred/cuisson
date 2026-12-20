@@ -61,7 +61,7 @@ class IngredientGrouperTest {
     }
 
     @Test
-    fun `one heading partway down is enough, because toppings are optional`() {
+    fun `one heading partway down is enough because toppings are optional`() {
         val page = """
             <html><body><div class="recipe"><ul>
               <li>500 g ground beef</li>
