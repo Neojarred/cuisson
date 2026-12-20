@@ -21,7 +21,7 @@ fun recipeAsText(
 ): String = buildString {
     val words = Words.of(language)
     appendLine(recipe.title)
-    facts(recipe, factor, words)?.let(::appendLine)
+    recipe.facts(factor, words)?.let(::appendLine)
     appendLine()
     appendLine(words.ingredients)
     recipe.groups().forEach { (group, lines) ->
@@ -56,7 +56,7 @@ fun recipeAsPage(
             ".facts,.from{color:#555;font-size:9.5pt}"
     )
     append("</style></head><body><h1>${recipe.title.escaped()}</h1>")
-    facts(recipe, factor, words)?.let { append("<p class=\"facts\">${it.escaped()}</p>") }
+    recipe.facts(factor, words)?.let { append("<p class=\"facts\">${it.escaped()}</p>") }
     photo?.let { append("<img alt=\"\" src=\"$it\">") }
     append("<h2>${words.ingredients}</h2>")
     recipe.groups().forEach { (group, lines) ->
@@ -72,17 +72,17 @@ fun recipeAsPage(
     append("</body></html>")
 }
 
-private fun facts(recipe: Recipe, factor: Double, words: Words): String? = listOfNotNull(
-    recipe.servings?.let {
+internal fun Recipe.facts(factor: Double, words: Words): String? = listOfNotNull(
+    servings?.let {
         val count = it.count * factor
         val shown = if (count % 1.0 == 0.0) count.toInt().toString() else count.toString()
         it.unit?.let { unit -> "$shown $unit" } ?: words.servings(shown)
     },
-    recipe.timings.totalMinutes?.let { words.minutes(it) },
+    timings.totalMinutes?.let { words.minutes(it) },
 ).joinToString(" · ").takeIf { it.isNotEmpty() }
 
 /** Lines under their headings, in the order they are written. */
-private fun Recipe.groups(): List<Pair<String?, List<String>>> {
+internal fun Recipe.groups(): List<Pair<String?, List<String>>> {
     val out = mutableListOf<Pair<String?, MutableList<String>>>()
     ingredients.forEach { line ->
         if (out.isEmpty() || out.last().first != line.groupLabel) {

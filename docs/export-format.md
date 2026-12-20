@@ -131,6 +131,12 @@ and nothing more. It leaves out the publisher's picture and notes, which are not
 pass on, and the user's own note, tags and cooking record, which are theirs alone. Opening it
 follows the rules above.
 
+## Recipes as Markdown
+
+Settings also saves every recipe as a Markdown file, with its pictures in an `images` folder,
+in one ordinary zip. It is for reading or for moving to another program. Cookbooks, the
+cooking record and shopping lists are not in it, and Cuisson cannot restore from it.
+
 ## Versions
 
 A newer version of this format adds fields before it changes any. Cuisson ignores fields

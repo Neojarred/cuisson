@@ -1,5 +1,8 @@
 package app.cuisson.android
 
+import app.cuisson.data.libraryAsMarkdown
+import java.util.Locale
+import java.time.LocalDate
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -74,7 +77,21 @@ class MainActivity : ComponentActivity() {
         // Not application/zip, although that is what it is: told that, Android's save dialog
         // "corrects" the name to .cuisson.zip.
         ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri -> uri?.let(::writeExport) }
+    ) { uri ->
+        uri?.let {
+            val exports = Cuisson.exports(this)
+            write(it) { readImage -> exports.export(appVersion(), System.currentTimeMillis(), readImage) }
+        }
+    }
+
+    private val textFilesTo = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        uri?.let {
+            val recipes = Cuisson.repository(this)
+            write(it) { readImage -> libraryAsMarkdown(recipes.all(), Locale.getDefault().language, readImage) }
+        }
+    }
 
     private val restoreFrom = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -174,6 +191,7 @@ class MainActivity : ComponentActivity() {
                     inSettings -> SettingsScreen(
                         measures = measures,
                         onMeasures = settings::setMeasures,
+                        onTextFiles = { textFilesTo.launch("cuisson-markdown-${LocalDate.now()}.zip") },
                         version = appVersion(),
                         onBack = { inSettings = false },
                     )
@@ -448,14 +466,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun writeExport(uri: Uri) {
-        val exports = Cuisson.exports(this)
+    /** Puts what [make] builds where the user said, and says how it went. */
+    private fun write(uri: Uri, make: ((String) -> ByteArray?) -> ByteArray) {
         val recipes = Cuisson.repository(this)
         Cuisson.background.launch {
             val message = runCatching {
-                val bytes = exports.export(appVersion(), System.currentTimeMillis()) { path ->
-                    File(path).takeIf { it.isFile }?.readBytes()
-                }
+                val bytes = make { path -> File(path).takeIf { it.isFile }?.readBytes() }
                 val stream = contentResolver.openOutputStream(uri) ?: error("no stream")
                 stream.use { it.write(bytes) }
                 words.exported(recipes.count().toInt())

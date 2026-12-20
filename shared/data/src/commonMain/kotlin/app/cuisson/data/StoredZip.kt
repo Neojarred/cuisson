@@ -31,11 +31,11 @@ internal object StoredZip {
             out.bytes(data)
 
             central.u32(CENTRAL)
-            central.u16(20); central.u16(20); central.u16(UTF8_NAMES); central.u16(0)
+            central.u16(MADE_ON_UNIX); central.u16(20); central.u16(UTF8_NAMES); central.u16(0)
             central.u16(0); central.u16(DOS_DATE)
             central.u32(crc); central.u32(data.size); central.u32(data.size)
             central.u16(nameBytes.size); central.u16(0); central.u16(0)
-            central.u16(0); central.u16(0); central.u32(0); central.u32(offset)
+            central.u16(0); central.u16(0); central.u32(ORDINARY_FILE); central.u32(offset)
             central.bytes(nameBytes)
         }
         val directory = central.toByteArray()
@@ -93,6 +93,15 @@ internal object StoredZip {
     private const val CENTRAL = 0x02014b50
     private const val END = 0x06054b50
     private const val UTF8_NAMES = 0x0800
+
+    /**
+     * Version 2.0, made on Unix. Marked as made on DOS, the unzip that comes with macOS reads
+     * the names in an old DOS alphabet and cannot write "Gâteau.md", whatever UTF8_NAMES says.
+     */
+    private const val MADE_ON_UNIX = (3 shl 8) or 20
+
+    /** A plain file its owner can write and everyone can read. Unix tools need to be told. */
+    private const val ORDINARY_FILE = 0x81A4 shl 16
     /** 1 January 1980. The moment an Export File was made is in its manifest, not in here. */
     private const val DOS_DATE = (1 shl 5) or 1
 }

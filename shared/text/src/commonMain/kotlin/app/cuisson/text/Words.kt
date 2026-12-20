@@ -226,6 +226,10 @@ interface Words {
     val addTheseHelp: String
     fun exported(count: Int): String
     val exportFailed: String
+    val notesFromAuthor: String
+    val textFiles: String
+    val textFilesHelp: String
+    val saveTextFiles: String
     val pictureUnread: String
     val fileUnread: String
     val notAnExport: String
@@ -515,6 +519,12 @@ private object English : Words {
             "or removed."
     override fun exported(count: Int) = "Exported ${recipeCount(count)}."
     override val exportFailed = "The export file could not be written."
+    override val notesFromAuthor = "Notes from the author"
+    override val textFiles = "Your recipes as text"
+    override val textFilesHelp =
+        "One Markdown file per recipe, with its pictures, in a zip any computer opens. " +
+            "Cuisson can't read them back. Export makes the file for that."
+    override val saveTextFiles = "Save as Markdown"
     override val pictureUnread = "That picture could not be read."
     override val fileUnread = "That file could not be opened."
     override val notAnExport = "This file is not a Cuisson export file."
@@ -817,6 +827,12 @@ private object French : Words {
     override fun exported(count: Int) =
         many(count, "recette exportée", "recettes exportées") + "."
     override val exportFailed = "Le fichier d'export n'a pas pu être écrit."
+    override val notesFromAuthor = "Notes de l'auteur"
+    override val textFiles = "Vos recettes en texte"
+    override val textFilesHelp =
+        "Un fichier Markdown par recette, avec ses photos, dans un zip que tout ordinateur ouvre. " +
+            "Cuisson ne peut pas les relire. Pour cela, utilisez Exporter."
+    override val saveTextFiles = "Enregistrer en Markdown"
     override val pictureUnread = "Cette image n'a pas pu être lue."
     override val fileUnread = "Ce fichier n'a pas pu être ouvert."
     override val notAnExport = "Ce n'est pas un fichier d'export de Cuisson."

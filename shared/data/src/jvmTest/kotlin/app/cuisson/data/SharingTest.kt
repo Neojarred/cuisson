@@ -80,4 +80,39 @@ class SharingTest {
         assertEquals("unfiled-ch", got.chapterId)
         assertEquals(1, other.timeline(recipe.id).size)
     }
+
+    @Test
+    fun `the library as text files that anything can open`() {
+        val jpeg = byteArrayOf(-1, -40, 1)
+        val zip = libraryAsMarkdown(
+            listOf(recipe, recipe.copy(title = "pie & <MASH>", userImagePath = null), recipe.copy(title = "1/2 *: ?")),
+            "fr",
+        ) { path -> jpeg.takeIf { path == "mine.img" } }
+        val files = mutableMapOf<String, ByteArray>()
+        java.util.zip.ZipInputStream(zip.inputStream()).use { open ->
+            generateSequence { open.nextEntry }.forEach { files[it.name] = open.readBytes() }
+        }
+        assertEquals(
+            setOf("images/Pie & mash.jpg", "Pie & mash.md", "pie & MASH (2).md", "images/1 2.jpg", "1 2.md"),
+            files.keys,
+        )
+        val text = files.getValue("Pie & mash.md").decodeToString()
+        assertTrue(text.startsWith("# Pie & \\<mash>\n"), text)
+        // The user's own copy keeps everything, and leaves amounts as they were written.
+        (kept + listOf("![](<images/Pie & mash.jpg>)", "### Pastry\n\n- 2 cups flour", "## Préparation", "1. Bake at 350°F"))
+            .forEach { assertTrue(it in text, "missing $it in $text") }
+        assertTrue("# 1/2 \\*: ?" in files.getValue("1 2.md").decodeToString())
+    }
+
+    @Test
+    fun `names with accents are marked so that every unzip reads them`() {
+        val zip = libraryAsMarkdown(listOf(recipe.copy(title = "Gâteau", userImagePath = null)), "fr") { null }
+        val central = (0..zip.size - 4).first { at ->
+            zip[at] == 'P'.code.toByte() && zip[at + 1] == 'K'.code.toByte() && zip[at + 2] == 1.toByte() && zip[at + 3] == 2.toByte()
+        }
+        assertEquals(3, zip[central + 5].toInt(), "made on Unix")
+        assertEquals(0x08, zip[central + 9].toInt() and 0x08, "names in UTF-8")
+        // 100644 in octal, without which unzip creates files nobody may open.
+        assertEquals(0x81A4, (zip[central + 40].toInt() and 0xff) or ((zip[central + 41].toInt() and 0xff) shl 8))
+    }
 }

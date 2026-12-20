@@ -33,6 +33,17 @@ class HandOffTest : ScreenTest() {
         assertTrue(sent.getStringExtra(Intent.EXTRA_TITLE)!!.endsWith(".cuisson"))
     }
 
+    @Test
+    fun `the library can be saved as text files`() {
+        save("a", "Onion soup")
+        open()
+        tap("Settings")
+        tap("Save as Markdown")
+        val sent = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, sent.action)
+        assertEquals("application/zip", sent.type)
+    }
+
     /** What the app being shared with is handed, inside Android's own chooser. */
     @Suppress("DEPRECATION")
     private fun shared(): Intent {
