@@ -30,6 +30,8 @@ import app.cuisson.text.MeasureSystem
 fun SettingsScreen(
     measures: MeasureSystem,
     onMeasures: (MeasureSystem) -> Unit,
+    syncLine: String?,
+    onSync: () -> Unit,
     onTextFiles: () -> Unit,
     trialDaysLeft: Int?,
     version: String,
@@ -64,6 +66,17 @@ fun SettingsScreen(
             }
             Choice(words.asWritten, words.asWrittenDetail, measures == MeasureSystem.AS_WRITTEN) {
                 onMeasures(MeasureSystem.AS_WRITTEN)
+            }
+            Spacer(Modifier.height(28.dp))
+            Text(words.sync, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                syncLine ?: words.syncHelp,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onSync, contentPadding = PaddingValues(0.dp)) {
+                Text(if (syncLine == null) words.setUpSync else words.syncDetails, style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(28.dp))
             Text(words.textFiles, style = MaterialTheme.typography.titleLarge)

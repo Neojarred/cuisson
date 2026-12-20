@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import app.cuisson.data.SyncPictures
 import app.cuisson.data.userImageName
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -19,15 +20,33 @@ import java.io.File
  *
  * Nothing in here is ever uploaded. See ADR-0007.
  */
-class ImageStore(context: Context) {
+class ImageStore(context: Context) : SyncPictures {
 
     private val resolver = context.contentResolver
     private val directory = File(context.filesDir, "images").apply { mkdirs() }
 
-    fun write(recipeId: String, bytes: ByteArray): String {
-        val file = File(directory, "$recipeId.img")
+    override fun write(name: String, bytes: ByteArray): String {
+        val file = File(directory, "$name.img")
         file.writeBytes(bytes)
         return file.absolutePath
+    }
+
+    override fun read(path: String): ByteArray? = File(path).takeIf { it.isFile }?.readBytes()
+
+    override fun stamp(path: String): String? =
+        File(path).takeIf { it.isFile }?.let { "${it.length()}-${it.lastModified()}" }
+
+    /**
+     * Deletes pictures no recipe uses any more, which is what a recipe deleted on another
+     * device leaves behind. Only old ones: a new one may belong to an import still going on.
+     */
+    fun sweep(used: () -> List<String>) {
+        val yesterday = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        // Listed before asking what is used, so a picture kept in between is not on the list.
+        val old = directory.listFiles { file -> file.lastModified() < yesterday }.orEmpty()
+        if (old.isEmpty()) return
+        val inUse = used().toSet()
+        old.filter { it.absolutePath !in inUse }.forEach { it.delete() }
     }
 
     /**
@@ -75,7 +94,8 @@ class ImageStore(context: Context) {
     /** The recipe's pictures, the publisher's and the user's own. */
     fun delete(recipeId: String) {
         File(directory, "$recipeId.img").delete()
-        deleteOwn(recipeId)
+        // Those that came from another device say in their name which picture they are.
+        directory.listFiles { file -> file.name.startsWith("$recipeId-") }?.forEach { it.delete() }
     }
 
     /**

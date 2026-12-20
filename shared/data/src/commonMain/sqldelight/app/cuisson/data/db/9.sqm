@@ -1,0 +1,42 @@
+-- Version 9 to version 10.
+--
+-- Sync with a folder the user owns. Nothing here is part of the library.
+
+-- What this device last agreed with the others about each record.
+--
+-- hash is the record as the others know it and local_hash as this device would write it. They
+-- differ only where this device could not keep something, such as a chapter that has not
+-- arrived. A record whose local_hash no longer matches was changed here.
+CREATE TABLE sync_record (
+    key                 TEXT    NOT NULL PRIMARY KEY,
+    hash                TEXT    NOT NULL,
+    local_hash          TEXT    NOT NULL,
+    bundle              TEXT,
+    vector              TEXT    NOT NULL,
+    deleted             INTEGER NOT NULL DEFAULT 0
+);
+
+-- The newest word from each other device that has been taken in whole.
+CREATE TABLE sync_seen (
+    device              TEXT    NOT NULL PRIMARY KEY,
+    head                TEXT    NOT NULL
+);
+
+-- Pictures are hashed once. The stamp says whether the file is still the one that was hashed.
+CREATE TABLE sync_picture (
+    path                TEXT    NOT NULL PRIMARY KEY,
+    stamp               TEXT    NOT NULL,
+    hash                TEXT    NOT NULL
+);
+CREATE INDEX sync_picture_hash ON sync_picture(hash);
+
+-- Pictures a recipe has and this device does not, yet.
+CREATE TABLE sync_waiting (
+    recipe_id           TEXT    NOT NULL,
+    kind                TEXT    NOT NULL,
+    hash                TEXT    NOT NULL,
+    PRIMARY KEY (recipe_id, kind)
+);
+
+-- Deleting a cookbook used to leave its chapters behind, where nothing showed them.
+DELETE FROM chapter WHERE cookbook_id NOT IN (SELECT id FROM cookbook);

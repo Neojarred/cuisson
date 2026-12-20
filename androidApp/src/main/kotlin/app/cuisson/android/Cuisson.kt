@@ -4,6 +4,7 @@ import android.content.Context
 import app.cuisson.data.Access
 import app.cuisson.data.DatabaseDriverFactory
 import app.cuisson.data.LibraryExport
+import app.cuisson.data.LibrarySync
 import app.cuisson.data.RecipeRepository
 import app.cuisson.data.SettingsRepository
 import app.cuisson.data.ShoppingRepository
@@ -16,6 +17,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import okhttp3.ConnectionSpec
 
 /**
  * The application's few long-lived objects.
@@ -69,14 +71,30 @@ object Cuisson {
         return LibraryExport(database!!, recipes)
     }
 
+    fun sync(context: Context): LibrarySync {
+        val recipes = repository(context)
+        return LibrarySync(database!!, recipes, ImageStore(context)) { it == Syncing.editing }
+    }
+
     fun shopping(context: Context): ShoppingRepository {
         val recipes = repository(context)
         return ShoppingRepository(database!!, recipes)
     }
 
-    val importPipeline: ImportPipeline by lazy {
-        ImportPipeline(RecipeFetcher(HttpClient(OkHttp)))
+    /**
+     * Fetches recipe pages and their pictures, and never unencrypted. Android used to see to
+     * that by itself, and cannot any more now that a NAS at home may be reached over plain http.
+     */
+    internal fun pageClient() = HttpClient(OkHttp) {
+        engine { config { connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS)) } }
     }
+
+    private val usualPipeline by lazy { ImportPipeline(RecipeFetcher(pageClient())) }
+
+    /** Set by tests that serve their own pages. */
+    internal var otherPipeline: ImportPipeline? = null
+
+    val importPipeline: ImportPipeline get() = otherPipeline ?: usualPipeline
 
     /**
      * For work that must outlive the screen that started it.

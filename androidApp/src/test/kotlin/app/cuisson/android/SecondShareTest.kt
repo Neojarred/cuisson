@@ -7,7 +7,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.sun.net.httpserver.HttpServer
+import app.cuisson.importer.ImportPipeline
+import app.cuisson.importer.RecipeFetcher
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.request.get
+import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +59,7 @@ class SecondShareTest {
 
     @After
     fun stop() {
+        Cuisson.otherPipeline = null
         letOldAnswer.countDown()
         server.stop(0)
         threads.shutdownNow()
@@ -64,7 +73,15 @@ class SecondShareTest {
     private fun shows(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
     @Test
+    fun `no page is fetched without encryption`() {
+        val address = "http://127.0.0.1:${server.address.port}/new"
+        assertThrows(Exception::class.java) { runBlocking { Cuisson.pageClient().get(address) } }
+        assertEquals(200, runBlocking { HttpClient(OkHttp).get(address) }.status.value)
+    }
+
+    @Test
     fun `a slow first link does not replace the second`() {
+        Cuisson.otherPipeline = ImportPipeline(RecipeFetcher(HttpClient(OkHttp)))
         ActivityScenario.launch<ImportActivity>(share("/old")).use { scenario ->
             check(oldAsked.await(20, TimeUnit.SECONDS)) { "the first link was never asked for" }
             scenario.onActivity { it.deliver(share("/new")) }

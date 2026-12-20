@@ -101,6 +101,12 @@ class ImportActivity : ComponentActivity() {
      * running activity rather than creating another one. Without this the app would sit
      * showing the previous recipe and appear to have ignored the share.
      */
+    /** A recipe saved from a browser goes to the NAS without Cuisson itself being opened. */
+    override fun onStop() {
+        super.onStop()
+        Syncing.now(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

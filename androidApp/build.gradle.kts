@@ -58,6 +58,7 @@ dependencies {
     implementation(project(":shared:data"))
     implementation(project(":shared:importer"))
     implementation(project(":shared:text"))
+    implementation(project(":shared:sync"))
     implementation(libs.ktor.client.okhttp)
     implementation(libs.kotlinx.coroutines.core)
 

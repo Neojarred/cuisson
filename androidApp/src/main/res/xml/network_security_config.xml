@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Plain http has to be allowed here for a NAS at home that offers nothing else, because
+    Android has no way to say "only on the local network". NasConnection says it instead, and
+    refuses before the password is sent. Recipe pages are fetched by a client that cannot
+    speak plain http at all. See Cuisson.importPipeline.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

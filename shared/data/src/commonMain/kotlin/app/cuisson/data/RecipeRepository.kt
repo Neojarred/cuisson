@@ -255,6 +255,8 @@ class RecipeRepository(private val database: CuissonDatabase) {
             }
             queries.deleteIngredientsOf(recipe.id.value)
             queries.deleteStepsOf(recipe.id.value)
+            // Or a note taken away, here or on another device, would still be there.
+            queries.deleteNotesOf(recipe.id.value)
             save(timed)
             // A list holding this recipe has just changed underneath its ticks.
             database.shoppingQueries.clearTicksForRecipe(recipe.id.value)
@@ -412,6 +414,8 @@ class RecipeRepository(private val database: CuissonDatabase) {
                 queries.selectAllRecipes().executeAsList()
                     .filter { it.chapter_id == chapter.id }
                     .forEach { queries.fileRecipe(home, it.updated_at, it.id) }
+                // By hand, because Android does not act on the schema's ON DELETE CASCADE.
+                database.syncQueries.dropChapter(chapter.id)
             }
             queries.deleteCookbook(id)
         }

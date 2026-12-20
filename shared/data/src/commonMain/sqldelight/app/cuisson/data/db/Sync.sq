@@ -1,0 +1,128 @@
+-- What this device last agreed with the others about each record.
+--
+-- hash is the record as the others know it and local_hash as this device would write it. They
+-- differ only where this device could not keep something, such as a chapter that has not
+-- arrived. A record whose local_hash no longer matches was changed here.
+CREATE TABLE sync_record (
+    key                 TEXT    NOT NULL PRIMARY KEY,
+    hash                TEXT    NOT NULL,
+    local_hash          TEXT    NOT NULL,
+    bundle              TEXT,
+    vector              TEXT    NOT NULL,
+    deleted             INTEGER NOT NULL DEFAULT 0
+);
+
+-- The newest word from each other device that has been taken in whole.
+CREATE TABLE sync_seen (
+    device              TEXT    NOT NULL PRIMARY KEY,
+    head                TEXT    NOT NULL
+);
+
+-- Pictures are hashed once. The stamp says whether the file is still the one that was hashed.
+CREATE TABLE sync_picture (
+    path                TEXT    NOT NULL PRIMARY KEY,
+    stamp               TEXT    NOT NULL,
+    hash                TEXT    NOT NULL
+);
+CREATE INDEX sync_picture_hash ON sync_picture(hash);
+
+-- Pictures a recipe has and this device does not, yet.
+CREATE TABLE sync_waiting (
+    recipe_id           TEXT    NOT NULL,
+    kind                TEXT    NOT NULL,
+    hash                TEXT    NOT NULL,
+    PRIMARY KEY (recipe_id, kind)
+);
+
+syncRecords:
+SELECT * FROM sync_record;
+
+putSyncRecord:
+INSERT OR REPLACE INTO sync_record(key, hash, local_hash, bundle, vector, deleted) VALUES (?, ?, ?, ?, ?, ?);
+
+clearSyncRecords:
+DELETE FROM sync_record;
+
+syncSeen:
+SELECT * FROM sync_seen;
+
+putSyncSeen:
+INSERT OR REPLACE INTO sync_seen(device, head) VALUES (?, ?);
+
+clearSyncSeen:
+DELETE FROM sync_seen;
+
+syncPicture:
+SELECT * FROM sync_picture WHERE path = ?;
+
+picturesHolding:
+SELECT path FROM sync_picture WHERE hash = ?;
+
+putSyncPicture:
+INSERT OR REPLACE INTO sync_picture(path, stamp, hash) VALUES (?, ?, ?);
+
+syncWaiting:
+SELECT * FROM sync_waiting;
+
+putSyncWaiting:
+INSERT OR REPLACE INTO sync_waiting(recipe_id, kind, hash) VALUES (?, ?, ?);
+
+dropSyncWaiting:
+DELETE FROM sync_waiting WHERE recipe_id = ? AND kind = ?;
+
+clearSyncWaiting:
+DELETE FROM sync_waiting;
+
+setPublisherPicture:
+UPDATE recipe SET image_path = ? WHERE id = ?;
+
+setOwnPicture:
+UPDATE recipe SET user_image_path = ? WHERE id = ?;
+
+refile:
+UPDATE recipe SET chapter_id = ? WHERE id = ?;
+
+homeless:
+SELECT id, chapter_id FROM recipe WHERE chapter_id IS NULL OR chapter_id NOT IN (SELECT id FROM chapter);
+
+takeCookEntry:
+INSERT OR REPLACE INTO cook_entry(id, recipe_id, cooked_at, rating, note) VALUES (?, ?, ?, ?, ?);
+
+dropCookEntry:
+DELETE FROM cook_entry WHERE id = ?;
+
+takeChange:
+INSERT OR REPLACE INTO recipe_change(id, recipe_id, changed_at, snapshot) VALUES (?, ?, ?, ?);
+
+dropChange:
+DELETE FROM recipe_change WHERE id = ?;
+
+takeCookbook:
+INSERT OR REPLACE INTO cookbook(id, name, position, created_at) VALUES (?, ?, ?, ?);
+
+dropCookbook:
+DELETE FROM cookbook WHERE id = ?;
+
+takeChapter:
+INSERT OR REPLACE INTO chapter(id, cookbook_id, name, position) VALUES (?, ?, ?, ?);
+
+dropChapter:
+DELETE FROM chapter WHERE id = ?;
+
+takeList:
+INSERT OR REPLACE INTO shopping_list(id, name, created_at, last_used_at, archived_at) VALUES (?, ?, ?, ?, ?);
+
+dropList:
+DELETE FROM shopping_list WHERE id = ?;
+
+takeListRecipe:
+INSERT OR REPLACE INTO shopping_list_recipe(list_id, recipe_id, servings, added_at) VALUES (?, ?, ?, ?);
+
+takeOwnItem:
+INSERT OR REPLACE INTO shopping_own_item(id, list_id, text, added_at) VALUES (?, ?, ?, ?);
+
+dropAlias:
+DELETE FROM ingredient_alias WHERE alias_key = ?;
+
+dropAisle:
+DELETE FROM ingredient_aisle WHERE canonical_id = ?;

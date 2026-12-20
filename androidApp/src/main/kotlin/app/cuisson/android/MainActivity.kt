@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private var openCookbookId by mutableStateOf<String?>(null)
     private var editing by mutableStateOf(false)
     private var inSettings by mutableStateOf(false)
+    private var inSync by mutableStateOf(false)
 
     /** Set when something was asked for that Read-Only Mode does not do. */
     private var refused by mutableStateOf(false)
@@ -74,6 +75,39 @@ class MainActivity : ComponentActivity() {
 
     /** A file another app asked Cuisson to open, until the user says yes to it. */
     private var offered by mutableStateOf<Uri?>(null)
+
+    private val askForNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // A NAS reached through a VPN needs no permission, so a refusal is no reason not to try.
+        Syncing.carryOn(this)
+    }
+
+    private fun askThenSync() {
+        if (Syncing.mayReachHome(this)) Syncing.carryOn(this)
+        else askForNetwork.launch(Syncing.LOCAL_NETWORK)
+    }
+
+    /** Opens or closes the editor. Sync keeps its hands off the recipe in between. */
+    private fun edit(id: RecipeId?) {
+        Syncing.editing = id
+        editing = id != null
+        if (id == null) Syncing.now(this)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Syncing.look(this)
+        Syncing.now(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Syncing.now(this)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing && editing) Syncing.editing = null
+    }
 
     private val pickPhoto = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -119,6 +153,7 @@ class MainActivity : ComponentActivity() {
             openCookbookId = savedInstanceState.getString(STATE_COOKBOOK)
             query = savedInstanceState.getString(STATE_QUERY).orEmpty()
             inSettings = savedInstanceState.getBoolean(STATE_SETTINGS)
+            inSync = savedInstanceState.getBoolean(STATE_SYNC)
             order = LibraryOrder.entries
                 .firstOrNull { it.name == savedInstanceState.getString(STATE_ORDER) } ?: LibraryOrder.RECENT
             chosenTags = savedInstanceState.getStringArrayList(STATE_TAGS).orEmpty().toSet()
@@ -126,6 +161,7 @@ class MainActivity : ComponentActivity() {
             tab = savedInstanceState.getString(STATE_TAB)
                 ?.let { name -> Tab.entries.firstOrNull { it.name == name } } ?: Tab.Recipes
         }
+        Syncing.editing = openId.takeIf { editing }
         val repository = Cuisson.repository(this)
         val recipes = repository.observeAll()
         val cookbooks = repository.observeCookbooks()
@@ -200,10 +236,29 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                val synced by Syncing.status.collectAsStateWithLifecycle()
                 when {
+                    inSync -> SyncScreen(
+                        status = synced,
+                        mayReachHome = Syncing.mayReachHome(this),
+                        readOnly = !Cuisson.mayWrite(this),
+                        onConnect = { address, user, password ->
+                            if (Syncing.prepare(address, user, password)) askThenSync()
+                        },
+                        onSync = ::askThenSync,
+                        onTrust = { Syncing.accept(this) },
+                        onDistrust = Syncing::distrust,
+                        onStop = { Syncing.stop(this) },
+                        onBack = { inSync = false; Syncing.sawCopies() },
+                    )
+
                     inSettings -> SettingsScreen(
                         measures = measures,
                         onMeasures = settings::setMeasures,
+                        syncLine = synced.address?.let { address ->
+                            synced.problem?.let { sentence(it, Syncing.mayReachHome(this)) } ?: words.syncedWith(readable(address))
+                        },
+                        onSync = { inSync = true },
                         onTextFiles = { textFilesTo.launch("cuisson-markdown-${LocalDate.now()}.zip") },
                         trialDaysLeft = Cuisson.trial(this).daysLeft(System.currentTimeMillis()),
                         version = appVersion(),
@@ -211,18 +266,27 @@ class MainActivity : ComponentActivity() {
                     )
 
                     open != null && editing -> EditRecipeScreen(
-                        recipe = open,
+                        // Read afresh, because sync may have changed it since the list was drawn.
+                        recipe = remember(open.id) { repository.find(open.id) ?: open },
                         onSave = { edited ->
-                            repository.replace(edited)
-                            editing = false
+                            // What the editor does not show may have changed behind it, such as a
+                            // picture that finished downloading.
+                            val now = repository.find(open.id) ?: edited
+                            repository.replace(
+                                edited.copy(
+                                    imagePath = now.imagePath, userImagePath = now.userImagePath,
+                                    chapterId = now.chapterId, tags = now.tags,
+                                )
+                            )
+                            edit(null)
                         },
                         onDelete = {
                             repository.delete(open.id)
                             ImageStore(applicationContext).delete(open.id.value)
-                            editing = false
+                            edit(null)
                             openId = null
                         },
-                        onCancel = { editing = false },
+                        onCancel = { edit(null) },
                     )
 
                     open != null -> {
@@ -281,7 +345,7 @@ class MainActivity : ComponentActivity() {
                         onCook = { factor ->
                             CookModeActivity.start(this@MainActivity, open.id, factor)
                         },
-                        onEdit = { writing { editing = true } },
+                        onEdit = { writing { edit(open.id) } },
                         onOpenSource = { url ->
                             // No browser at all is rare but real, and must not crash.
                             runCatching {
@@ -590,7 +654,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == Intent.ACTION_VIEW) offered = intent.data
         val id = intent?.getStringExtra(EXTRA_OPEN_RECIPE) ?: return
         openId = RecipeId(id)
-        editing = false
+        if (editing) edit(null)
     }
 
     /**
@@ -606,6 +670,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(STATE_EDITING, editing)
         outState.putString(STATE_TAB, tab.name)
         outState.putBoolean(STATE_SETTINGS, inSettings)
+        outState.putBoolean(STATE_SYNC, inSync)
         outState.putString(STATE_ORDER, order.name)
         outState.putStringArrayList(STATE_TAGS, ArrayList(chosenTags))
     }
@@ -620,6 +685,7 @@ class MainActivity : ComponentActivity() {
         private const val STATE_EDITING = "editing"
         private const val STATE_TAB = "tab"
         private const val STATE_SETTINGS = "settings"
+        private const val STATE_SYNC = "sync"
         private const val STATE_ORDER = "order"
         private const val STATE_TAGS = "tags"
     }

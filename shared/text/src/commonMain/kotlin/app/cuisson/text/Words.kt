@@ -271,6 +271,52 @@ interface Words {
     val asWrittenDetail: String
     fun about(version: String): String
 
+    // Sync.
+    val sync: String
+    val syncHelp: String
+    val setUpSync: String
+    val syncDetails: String
+    val nasAddress: String
+    val nasAddressHelp: String
+    val nasUser: String
+    val nasPassword: String
+    val connect: String
+    val connecting: String
+    val passwordInTheOpen: String
+    val networkWillBeAsked: String
+    val isThisYourNas: String
+    fun certificateUnknown(fingerprint: String): String
+    fun certificateChanged(fingerprint: String): String
+    val trustIt: String
+    fun syncedWith(address: String): String
+    fun lastSynced(time: String): String
+    val neverSynced: String
+    val syncing: String
+    val syncNow: String
+    val stopSyncing: String
+    val stopSyncingHelp: String
+    fun keptBoth(count: Int): String
+    val syncSendsOnly: String
+    val notAnAddress: String
+    val nasRefused: String
+    val nasNotAllowed: String
+    val nasNoFolder: String
+    val nasNotWebDav: String
+    val nasFull: String
+    val nasTooLarge: String
+    val nasNoHttps: String
+    fun picturesTooLarge(count: Int): String
+    val nasBusy: String
+    val nasMoved: String
+    val nasUntrusted: String
+    val nasUnreachable: String
+    val nasNetworkNotAllowed: String
+    val nasExposed: String
+    val nasAnotherFolder: String
+    val nasNewer: String
+    val nasDamaged: String
+    val syncFailed: String
+
     companion object {
         /** French where the phone is in French, and English everywhere else. */
         fun of(language: String): Words = if (language == "fr") French else English
@@ -583,6 +629,74 @@ private object English : Words {
     override val asWritten = "As written"
     override val asWrittenDetail = "Whatever the recipe says"
     override fun about(version: String) = "Cuisson $version. Free software under the GPLv3."
+
+    override val sync = "Sync with your NAS"
+    override val syncHelp =
+        "Keeps the same recipes on several phones through a folder on your own NAS. " +
+            "Cuisson has no server, so nothing goes anywhere else."
+    override val setUpSync = "Set up"
+    override val syncDetails = "Details"
+    override val nasAddress = "Address of the folder"
+    override val nasAddressHelp =
+        "The WebDAV address, ending with a folder that already exists. On a Synology it usually " +
+            "looks like https://my-nas:5006/recipes. WebDAV has to be turned on in the NAS first."
+    override val nasUser = "User name"
+    override val nasPassword = "Password"
+    override val connect = "Connect"
+    override val connecting = "Connecting…"
+    override val passwordInTheOpen =
+        "This address starts with http, so anyone on the same network could read your password. " +
+            "Use https if your NAS offers it."
+    override val networkWillBeAsked =
+        "Android will now ask about finding nearby devices and their position. That is its general wording " +
+            "for anything on your network. Cuisson only talks to your NAS."
+    override val isThisYourNas = "Is this your NAS?"
+    override fun certificateUnknown(fingerprint: String) =
+        "This phone can't check who is answering. That is normal for a NAS at home, which signs its " +
+            "own certificate. If you want to be sure, compare this fingerprint with the one in your " +
+            "NAS settings.\n\n$fingerprint"
+    override fun certificateChanged(fingerprint: String) =
+        "It shows a different certificate from last time. NAS certificates are renewed now and then, " +
+            "but someone else answering in its place would look the same. Compare this fingerprint " +
+            "with the one in your NAS settings before you accept.\n\n$fingerprint"
+    override val trustIt = "It is mine"
+    override fun syncedWith(address: String) = "Connected to $address"
+    override fun lastSynced(time: String) = "Last synced $time"
+    override val neverSynced = "Not synced yet"
+    override val syncing = "Syncing…"
+    override val syncNow = "Sync now"
+    override val stopSyncing = "Stop syncing"
+    override val stopSyncingHelp = "Your recipes stay on this phone and on the NAS."
+    override fun keptBoth(count: Int) =
+        if (count == 1) "One recipe had been changed on two devices. Your library has both, the older one marked (copy)."
+        else "$count recipes had been changed on two devices. Your library has both of each, the older one marked (copy)."
+    override val syncSendsOnly =
+        "Cuisson is read-only, so your recipes are still sent to the NAS but nothing new comes from it."
+    override val notAnAddress = "That isn't an address Cuisson can use."
+    override val nasRefused = "The NAS didn't accept this name and password."
+    override val nasNotAllowed = "This user isn't allowed to write in this folder. Check its permissions on the NAS."
+    override val nasNoFolder = "There is no such folder at this address. Create it on the NAS first, and check capital letters."
+    override val nasNotWebDav = "Something answers at this address, but it isn't WebDAV. Check the port, and that WebDAV is turned on."
+    override val nasFull = "The NAS has no room left."
+    override val nasTooLarge = "The NAS refuses files this large. Its WebDAV settings have a limit you can raise."
+    override val nasNoHttps = "The NAS didn't answer in https. This may be its http port. If it was just starting up, try again."
+    override fun picturesTooLarge(count: Int) =
+        (if (count == 1) "One picture is larger than your NAS accepts, so it stays on this phone."
+        else "$count pictures are larger than your NAS accepts, so they stay on this phone.") +
+            " The recipes were sent. Raising the file size limit in the NAS's WebDAV settings fixes it."
+    override val nasBusy = "The NAS is busy. Cuisson will try again later."
+    override val nasMoved = "The NAS now answers at another address. Set it up again."
+    override val nasUntrusted = "The NAS shows a certificate this phone doesn't know."
+    override val nasUnreachable = "Your NAS didn't answer. It may be off or asleep, or this phone may be on another network."
+    override val nasNetworkNotAllowed =
+        "Cuisson isn't allowed to reach devices on your network. Allow Nearby devices for Cuisson in the phone's settings."
+    override val nasExposed =
+        "This address is on the internet and starts with http, so your password would travel in the open. Use https."
+    override val nasAnotherFolder =
+        "The folder is there but Cuisson's files aren't. A disk may not be mounted. Nothing was changed on this phone."
+    override val nasNewer = "Another device uses a newer Cuisson. Update this one to go on syncing."
+    override val nasDamaged = "The NAS didn't keep what was written to it. Cuisson will try again later."
+    override val syncFailed = "Syncing didn't work. Cuisson will try again later."
 }
 
 /** A no-break space goes before ? ! : ; and inside quotes, as French typesetting asks. */
@@ -903,4 +1017,73 @@ private object French : Words {
     override val asWritten = "Telles quelles"
     override val asWrittenDetail = "Ce que dit la recette"
     override fun about(version: String) = "Cuisson $version. Logiciel libre sous licence GPLv3."
+
+    override val sync = "Synchroniser avec votre NAS"
+    override val syncHelp =
+        "Garde les mêmes recettes sur plusieurs téléphones grâce à un dossier sur votre propre NAS. " +
+            "Cuisson n'a pas de serveur, rien ne part ailleurs."
+    override val setUpSync = "Configurer"
+    override val syncDetails = "Détails"
+    override val nasAddress = "Adresse du dossier"
+    override val nasAddressHelp =
+        "L'adresse WebDAV, qui se termine par un dossier existant. Sur un Synology, elle ressemble " +
+            "en général à https://mon-nas:5006/recettes. WebDAV doit d'abord être activé sur le NAS."
+    override val nasUser = "Nom d'utilisateur"
+    override val nasPassword = "Mot de passe"
+    override val connect = "Connecter"
+    override val connecting = "Connexion…"
+    override val passwordInTheOpen =
+        "Cette adresse commence par http${NB}: n'importe qui sur le même réseau pourrait lire votre mot de " +
+            "passe. Utilisez https si votre NAS le propose."
+    override val networkWillBeAsked =
+        "Android va parler d'appareils à proximité et de leur position. C'est sa formule générale pour tout " +
+            "ce qui est sur votre réseau. Cuisson ne parle qu'à votre NAS."
+    override val isThisYourNas = "Est-ce bien votre NAS${NB}?"
+    override fun certificateUnknown(fingerprint: String) =
+        "Ce téléphone ne peut pas vérifier qui répond. C'est normal pour un NAS à la maison, qui signe " +
+            "lui-même son certificat. Pour en être sûr, comparez cette empreinte avec celle affichée " +
+            "dans les réglages du NAS.\n\n$fingerprint"
+    override fun certificateChanged(fingerprint: String) =
+        "Il présente un autre certificat que la dernière fois. Les certificats d'un NAS sont renouvelés " +
+            "de temps en temps, mais quelqu'un qui répondrait à sa place donnerait le même résultat. " +
+            "Comparez cette empreinte avec celle affichée dans les réglages du NAS avant d'accepter." +
+            "\n\n$fingerprint"
+    override val trustIt = "C'est le mien"
+    override fun syncedWith(address: String) = "Connecté à $address"
+    override fun lastSynced(time: String) = "Dernière synchronisation${NB}: $time"
+    override val neverSynced = "Pas encore synchronisé"
+    override val syncing = "Synchronisation…"
+    override val syncNow = "Synchroniser"
+    override val stopSyncing = "Arrêter la synchronisation"
+    override val stopSyncingHelp = "Vos recettes restent sur ce téléphone et sur le NAS."
+    override fun keptBoth(count: Int) =
+        if (count == 1) "Une recette avait été modifiée sur deux appareils. Les deux versions sont gardées, l'ancienne avec la mention (copy)."
+        else "$count recettes avaient été modifiées sur deux appareils. Les deux versions de chacune sont gardées, l'ancienne avec la mention (copy)."
+    override val syncSendsOnly =
+        "Cuisson est en lecture seule${NB}: vos recettes sont toujours envoyées vers le NAS, mais rien de nouveau n'en arrive."
+    override val notAnAddress = "Cuisson ne peut pas utiliser cette adresse."
+    override val nasRefused = "Le NAS n'a pas accepté ce nom et ce mot de passe."
+    override val nasNotAllowed = "Cet utilisateur n'a pas le droit d'écrire dans ce dossier. Vérifiez ses droits sur le NAS."
+    override val nasNoFolder = "Ce dossier n'existe pas à cette adresse. Créez-le d'abord sur le NAS, et vérifiez les majuscules."
+    override val nasNotWebDav = "Quelque chose répond à cette adresse, mais ce n'est pas du WebDAV. Vérifiez le port, et que WebDAV est activé."
+    override val nasFull = "Il n'y a plus de place sur le NAS."
+    override val nasTooLarge = "Le NAS refuse les fichiers de cette taille. Ses réglages WebDAV ont une limite que vous pouvez relever."
+    override val nasNoHttps = "Le NAS n'a pas répondu en https. C'est peut-être son port http. S'il venait de démarrer, réessayez."
+    override fun picturesTooLarge(count: Int) =
+        (if (count == 1) "Une photo est plus lourde que ce que votre NAS accepte, elle reste donc sur ce téléphone."
+        else "$count photos sont plus lourdes que ce que votre NAS accepte, elles restent donc sur ce téléphone.") +
+            " Les recettes ont bien été envoyées. Relever la taille maximale dans les réglages WebDAV du NAS règle le problème."
+    override val nasBusy = "Le NAS est occupé. Cuisson réessaiera plus tard."
+    override val nasMoved = "Le NAS répond maintenant à une autre adresse. Refaites la configuration."
+    override val nasUntrusted = "Le NAS présente un certificat que ce téléphone ne connaît pas."
+    override val nasUnreachable = "Votre NAS n'a pas répondu. Il est peut-être éteint ou en veille, ou ce téléphone est sur un autre réseau."
+    override val nasNetworkNotAllowed =
+        "Cuisson n'a pas le droit d'accéder aux appareils de votre réseau. Autorisez «${NB}Appareils à proximité${NB}» pour Cuisson dans les réglages du téléphone."
+    override val nasExposed =
+        "Cette adresse est sur internet et commence par http${NB}: votre mot de passe circulerait en clair. Utilisez https."
+    override val nasAnotherFolder =
+        "Le dossier est là, mais pas les fichiers de Cuisson. Un disque n'est peut-être pas monté. Rien n'a changé sur ce téléphone."
+    override val nasNewer = "Un autre appareil utilise une version plus récente de Cuisson. Mettez celle-ci à jour pour continuer."
+    override val nasDamaged = "Le NAS n'a pas gardé ce qui y a été écrit. Cuisson réessaiera plus tard."
+    override val syncFailed = "La synchronisation n'a pas marché. Cuisson réessaiera plus tard."
 }
