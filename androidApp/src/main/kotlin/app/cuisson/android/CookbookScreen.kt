@@ -76,7 +76,7 @@ fun CookbookScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-                    Text("Cookbooks", style = MaterialTheme.typography.labelLarge)
+                    Text(words.cookbooks, style = MaterialTheme.typography.labelLarge)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (!cookbook.isUnfiled) {
@@ -84,20 +84,20 @@ fun CookbookScreen(
                             onClick = { renamingCookbook = true },
                             contentPadding = PaddingValues(0.dp),
                         ) {
-                            Text("Rename", style = MaterialTheme.typography.labelLarge)
+                            Text(words.rename, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                     TextButton(
                         onClick = { namingChapter = true },
                         contentPadding = PaddingValues(0.dp),
                     ) {
-                        Text("New chapter", style = MaterialTheme.typography.labelLarge)
+                        Text(words.newChapter, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                text = cookbook.name,
+                text = cookbook.shownName,
                 style = MaterialTheme.typography.displaySmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -123,7 +123,7 @@ fun CookbookScreen(
                         item(key = "h-loose") {
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = "NOT IN A CHAPTER",
+                                text = words.notInAChapter.uppercase(),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 8.dp),
@@ -149,8 +149,7 @@ fun CookbookScreen(
                     item {
                         Spacer(Modifier.height(22.dp))
                         Text(
-                            text = "Nothing filed here yet. File a recipe from the recipe " +
-                                "itself, using File in.",
+                            text = words.nothingFiled,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -166,7 +165,7 @@ fun CookbookScreen(
                             contentPadding = PaddingValues(vertical = 10.dp),
                         ) {
                             Text(
-                                text = "Delete this cookbook",
+                                text = words.deleteCookbook,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.error,
                             )
@@ -180,7 +179,7 @@ fun CookbookScreen(
 
     if (namingChapter) {
         NameDialog(
-            title = "New chapter",
+            title = words.newChapter,
             onDismiss = { namingChapter = false },
             onConfirm = { name ->
                 namingChapter = false
@@ -191,7 +190,7 @@ fun CookbookScreen(
 
     renaming?.let { chapter ->
         NameDialog(
-            title = "Rename chapter",
+            title = words.renameChapter,
             initial = chapter.name,
             onDismiss = { renaming = null },
             onConfirm = { name ->
@@ -203,7 +202,7 @@ fun CookbookScreen(
 
     if (renamingCookbook) {
         NameDialog(
-            title = "Rename cookbook",
+            title = words.renameCookbook,
             initial = cookbook.name,
             onDismiss = { renamingCookbook = false },
             onConfirm = { name ->
@@ -216,23 +215,22 @@ fun CookbookScreen(
     if (removingCookbook) {
         AlertDialog(
             onDismissRequest = { removingCookbook = false },
-            title = { Text("Delete ${cookbook.name}?") },
+            title = { Text(words.deleteNamed(cookbook.name)) },
             // Deleting a shelf is not deleting the books on it, and people expect the
             // worst from a red button, so the dialog says which one this is.
             text = {
                 Text(
-                    "The ${cookbook.recipeCount} recipes in it move to Unfiled. " +
-                        "Nothing is deleted."
+                    words.moveToUnfiled(cookbook.recipeCount)
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     removingCookbook = false
                     onDeleteCookbook()
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text(words.delete, color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { removingCookbook = false }) { Text("Keep it") }
+                TextButton(onClick = { removingCookbook = false }) { Text(words.keepIt) }
             },
         )
     }
@@ -240,18 +238,18 @@ fun CookbookScreen(
     removing?.let { chapter ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("Remove ${chapter.name}?") },
+            title = { Text(words.removeNamed(chapter.name)) },
             // Worth stating outright, because deleting a heading looks like it should
             // take what is under it.
-            text = { Text("The recipes in it stay in ${cookbook.name}.") },
+            text = { Text(words.staysIn(cookbook.shownName)) },
             confirmButton = {
                 TextButton(onClick = {
                     onDeleteChapter(chapter)
                     removing = null
-                }) { Text("Remove") }
+                }) { Text(words.remove) }
             },
             dismissButton = {
-                TextButton(onClick = { removing = null }) { Text("Cancel") }
+                TextButton(onClick = { removing = null }) { Text(words.cancel) }
             },
         )
     }
@@ -277,7 +275,7 @@ private fun ChapterHeading(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = if (count == 0) "empty" else "$count",
+            text = if (count == 0) words.empty else "$count",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -285,10 +283,10 @@ private fun ChapterHeading(
     if (open) {
         Row {
             TextButton(onClick = onRename) {
-                Text("Rename", style = MaterialTheme.typography.labelMedium)
+                Text(words.rename, style = MaterialTheme.typography.labelMedium)
             }
             TextButton(onClick = onRemove) {
-                Text("Remove", style = MaterialTheme.typography.labelMedium)
+                Text(words.remove, style = MaterialTheme.typography.labelMedium)
             }
         }
     }

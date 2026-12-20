@@ -49,7 +49,7 @@ class CookModeActivity : ComponentActivity() {
                                 // nothing more than a way out of the screen.
                                 Toast.makeText(
                                     this,
-                                    "Added to your cooking record",
+                                    words.addedToRecord,
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }

@@ -40,7 +40,7 @@ class SharingTest {
     @Test
     fun `text carries the recipe as it is being read`() {
         val text = recipeAsText(recipe, 2.0, MeasureSystem.METRIC, "fr")
-        assertTrue("8 personnes · 60 min" in text)
+        assertTrue("8 portions · 60 min" in text)
         assertTrue("- 510 g flour" in text, text)
         assertTrue("- 4 onions" in text)
         assertTrue("1. Bake at 175°C for 1 hour." in text, text)

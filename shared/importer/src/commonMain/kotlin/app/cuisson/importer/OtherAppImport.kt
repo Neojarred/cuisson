@@ -23,7 +23,8 @@ class FoundRecipe(
     val tags: List<String> = emptyList(),
     val picture: ByteArray? = null,
 ) {
-    fun toRecipe(id: String, now: Instant): Recipe = draft.toRecipe(id, now).let {
+    fun toRecipe(id: String, now: Instant, untitled: String = "Untitled recipe"): Recipe =
+        draft.toRecipe(id, now, untitled).let {
         it.copy(source = it.source.copy(kind = SourceKind.APP_IMPORT), notes = note, tags = tags)
     }
 }

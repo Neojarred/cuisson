@@ -1,0 +1,863 @@
+package app.cuisson.text
+
+/**
+ * Every sentence the interface says, in each language it speaks.
+ *
+ * Here rather than in Android's string files so that the iOS app says the same things, and so
+ * that a sentence missing from one language fails the build. Counting is a function in each
+ * language, because French treats zero as singular and English does not.
+ */
+interface Words {
+    // Buttons and labels used all over.
+    val add: String
+    val back: String
+    val cancel: String
+    val close: String
+    val create: String
+    val delete: String
+    val discard: String
+    val edit: String
+    val keepIt: String
+    val name: String
+    val remove: String
+    val rename: String
+    val save: String
+    val share: String
+    val ingredients: String
+    val method: String
+    val yourNote: String
+    val recipes: String
+    val cookbooks: String
+    val shopping: String
+    val empty: String
+    val untitled: String
+    fun recipeCount(count: Int): String
+    fun servings(count: String): String
+    val servingsUnit: String
+    fun minutes(count: Int): String
+    fun ingredientCount(count: Int): String
+    fun deleteNamed(name: String): String
+
+    // Library.
+    val import: String
+    val export: String
+    val restore: String
+    val settings: String
+    val searchHint: String
+    val clear: String
+    val nothingMatches: String
+    val nothingYet: String
+    val nothingYetHelp: String
+    val newestFirst: String
+    val aToZ: String
+    val quickestFirst: String
+    val lastCooked: String
+    fun savedCount(count: Int): String
+    fun shownOf(shown: Int, total: Int): String
+    fun usingMostOf(names: String): String
+    fun orLess(minutes: Int): String
+    val neverCooked: String
+    fun without(names: String): String
+    fun uses(count: Int, asked: Int): String
+    val needsReview: String
+
+    // A recipe.
+    val openOriginal: String
+    val cook: String
+    val addToList: String
+    val fileIn: String
+    val notInAChapter: String
+    val hideAuthorNotes: String
+    fun authorNotes(count: Int): String
+    fun writtenBy(name: String?): String
+    fun writtenFor(count: String): String
+    val edited: String
+    val optional: String
+    fun refersTo(notes: String): String
+    val today: String
+    val yesterday: String
+    fun cookedTimes(count: Int, last: String?): String
+    fun timerFor(seconds: Int): String
+    val tags: String
+    val newTags: String
+    val yourPhoto: String
+    val changePhoto: String
+    val removePhoto: String
+
+    // Sharing.
+    val asText: String
+    val asTextDetail: String
+    val print: String
+    val printDetail: String
+    val forCuisson: String
+    val forCuissonDetail: String
+    val staysHere: String
+
+    // Timeline.
+    val hideTimeline: String
+    fun timeline(count: Int): String
+    val rateOrNote: String
+    val rateIt: String
+    val added: String
+    val changed: String
+    fun cooked(rating: Int?): String
+    fun cookedOn(day: String): String
+    fun andMore(count: Int): String
+    val goBack: String
+    fun changedName(text: String): String
+    fun changedServings(text: String): String
+    fun changedMinutes(text: String): String
+    fun changedNote(text: String): String
+    val howDidItGo: String
+    val removeFromTimeline: String
+
+    // Editing.
+    fun publishedAs(text: String): String
+    val servingsField: String
+    val servingsCalled: String
+    val minutesField: String
+    val ingredient: String
+    val addIngredient: String
+    val step: String
+    val addStep: String
+    val noteHint: String
+    fun authorNotesStay(count: Int): String
+    val deleteRecipe: String
+    val deleteRecipeHelp: String
+    val sectionHint: String
+    val section: String
+    val up: String
+    val down: String
+    val revert: String
+
+    // Cookbooks.
+    val newShort: String
+    val newCookbook: String
+    val renameCookbook: String
+    val deleteCookbook: String
+    fun moveToUnfiled(count: Int): String
+    val unfiled: String
+    val newChapter: String
+    val renameChapter: String
+    fun removeNamed(name: String): String
+    fun staysIn(cookbook: String): String
+    val nothingFiled: String
+
+    // Shopping.
+    val noListYet: String
+    val newList: String
+    val renameList: String
+    val yourLists: String
+    val archivedLists: String
+    val archived: String
+    val archive: String
+    val bringBack: String
+    val showAll: String
+    val hideTicked: String
+    val deleteListHelp: String
+    val whichAisle: String
+    val recipesOnList: String
+    val noRecipesOnList: String
+    val addYourself: String
+    val noRecipes: String
+    val setByYou: String
+    val you: String
+    fun addsUpTo(amount: String): String
+    fun addsUpToHelp(amount: String): String
+    val amount: String
+    val sameAs: String
+    val aisle: String
+    val automatic: String
+    fun isSameAs(name: String): String
+    val search: String
+    val addToAList: String
+    fun atServings(count: String): String
+    fun addedTo(list: String): String
+
+    // Importing.
+    val importRecipe: String
+    val recipeAddress: String
+    val pasteInstead: String
+    val openFile: String
+    val shareHint: String
+    val typeOrPaste: String
+    val title: String
+    val ingredientsAndMethod: String
+    val pasteHelp: String
+    val next: String
+    val readingFile: String
+    val refused: String
+    fun refusedHelp(status: Int): String
+    val noNetwork: String
+    val noNetworkHelp: String
+    val openSettings: String
+    val didNotWork: String
+    val alreadyHave: String
+    val alreadyHaveHelp: String
+    val openIt: String
+    val saveSecond: String
+    fun recipesInFile(count: Int): String
+    val chooseAll: String
+    val chooseNone: String
+    val alreadyHere: String
+    fun saveCount(count: Int): String
+    fun savedRecipes(count: Int): String
+    val saved: String
+    fun ingredientsAndSteps(ingredients: Int, steps: Int): String
+    val noIngredientsFound: String
+    val noMethodFound: String
+    val noTitleFound: String
+    val pageTextOnly: String
+    val missingNotes: String
+    val servingsUnread: String
+    val timingsUnread: String
+    val fromSiteData: String
+    val fromPage: String
+    val fromModel: String
+    val fromPageText: String
+    val typedIn: String
+    val notARecipe: String
+    val fileTooLarge: String
+    val noRecipeInFile: String
+
+    // Export and restore.
+    val addThese: String
+    val addTheseHelp: String
+    fun exported(count: Int): String
+    val exportFailed: String
+    val pictureUnread: String
+    val fileUnread: String
+    val notAnExport: String
+    val exportDamaged: String
+    val exportNewer: String
+    fun restored(added: Int, updated: Int, copies: Int): String
+
+    // Cooking.
+    val noSteps: String
+    fun stepOf(step: Int, total: Int): String
+    fun partOf(part: Int, total: Int): String
+    fun timerLabel(recipe: String, step: Int): String
+    fun note(label: String?): String
+    val cookedIt: String
+    val start: String
+    val stop: String
+    val mayBeLate: String
+    val addedToRecord: String
+    val timerFinished: String
+    val timeIsUp: String
+    val timersRunning: String
+    val timersRunningHelp: String
+    val timersDone: String
+    val timersDoneHelp: String
+
+    // Settings.
+    val measures: String
+    val measuresHelp: String
+    val metric: String
+    val metricDetail: String
+    val imperial: String
+    val imperialDetail: String
+    val asWritten: String
+    val asWrittenDetail: String
+    fun about(version: String): String
+
+    companion object {
+        /** French where the phone is in French, and English everywhere else. */
+        fun of(language: String): Words = if (language == "fr") French else English
+    }
+}
+
+private fun String.sentenceCase() = replaceFirstChar { it.uppercase() }
+
+private object English : Words {
+    private fun many(count: Int, one: String, more: String = one + "s") =
+        "$count ${if (count == 1) one else more}"
+
+    override val add = "Add"
+    override val back = "Back"
+    override val cancel = "Cancel"
+    override val close = "Close"
+    override val create = "Create"
+    override val delete = "Delete"
+    override val discard = "Discard"
+    override val edit = "Edit"
+    override val keepIt = "Keep it"
+    override val name = "Name"
+    override val remove = "Remove"
+    override val rename = "Rename"
+    override val save = "Save"
+    override val share = "Share"
+    override val ingredients = "Ingredients"
+    override val method = "Method"
+    override val yourNote = "Your note"
+    override val recipes = "Recipes"
+    override val cookbooks = "Cookbooks"
+    override val shopping = "Shopping"
+    override val empty = "empty"
+    override val untitled = "Untitled recipe"
+    override fun recipeCount(count: Int) = many(count, "recipe")
+    override fun servings(count: String) = if (count == "1") "1 serving" else "$count servings"
+    override val servingsUnit = "servings"
+    override fun minutes(count: Int) = "$count min"
+    override fun ingredientCount(count: Int) = many(count, "ingredient")
+    override fun deleteNamed(name: String) = "Delete $name?"
+
+    override val import = "Import"
+    override val export = "Export"
+    override val restore = "Restore"
+    override val settings = "Settings"
+    override val searchHint = "Search recipes and ingredients"
+    override val clear = "Clear"
+    override val nothingMatches = "Nothing matches that."
+    override val nothingYet = "Nothing here yet."
+    override val nothingYetHelp =
+        "Share a recipe link to Cuisson from any app, or press Import and paste one."
+    override val newestFirst = "Newest first"
+    override val aToZ = "A to Z"
+    override val quickestFirst = "Quickest first"
+    override val lastCooked = "Last cooked"
+    override fun savedCount(count: Int) = "$count saved"
+    override fun shownOf(shown: Int, total: Int) = "$shown of $total"
+    override fun usingMostOf(names: String) = "Using the most of $names"
+    override fun orLess(minutes: Int) = "$minutes min or less"
+    override val neverCooked = "Never cooked"
+    override fun without(names: String) = "Without $names"
+    override fun uses(count: Int, asked: Int) = "Uses $count of $asked"
+    override val needsReview = "needs review"
+
+    override val openOriginal = "Open the original page"
+    override val cook = "Cook"
+    override val addToList = "Add to list"
+    override val fileIn = "File in"
+    override val notInAChapter = "Not in a chapter"
+    override val hideAuthorNotes = "Hide the author's notes"
+    override fun authorNotes(count: Int) = "Notes from the author · $count"
+    override fun writtenBy(name: String?) = "Written by ${name ?: "the author"}."
+    override fun writtenFor(count: String) = "written for $count"
+    override val edited = "edited"
+    override val optional = "optional"
+    override fun refersTo(notes: String) = "refers to $notes, not captured"
+    override val today = "today"
+    override val yesterday = "yesterday"
+    override fun cookedTimes(count: Int, last: String?) =
+        (if (count == 1) "Cooked once" else "Cooked $count times") + (last?.let { " · last $it" } ?: "")
+    override fun timerFor(seconds: Int) = when {
+        seconds < 60 -> "$seconds sec timer"
+        seconds < 3600 -> "${seconds / 60} min timer"
+        seconds % 3600 == 0 -> "${seconds / 3600} h timer"
+        else -> "${seconds / 3600} h ${seconds % 3600 / 60} timer"
+    }
+    override val tags = "Tags"
+    override val newTags = "New tags, separated by commas"
+    override val yourPhoto = "Your photo"
+    override val changePhoto = "Change photo"
+    override val removePhoto = "Remove photo"
+
+    override val asText = "As text"
+    override val asTextDetail = "For a message or an email"
+    override val print = "Print or save as PDF"
+    override val printDetail = "With your photo, if you took one"
+    override val forCuisson = "For another Cuisson"
+    override val forCuissonDetail = "A file their app opens"
+    override val staysHere = "The author's photo and notes, and your own note, stay on this phone."
+
+    override val hideTimeline = "Hide the timeline"
+    override fun timeline(count: Int) = "Timeline · $count"
+    override val rateOrNote = "Rate or add a note"
+    override val rateIt = "Rate it or add a note"
+    override val added = "Added"
+    override val changed = "Changed"
+    override fun cooked(rating: Int?) = "Cooked" + (rating?.let { " · $it out of 5" } ?: "")
+    override fun cookedOn(day: String) = "Cooked $day"
+    override fun andMore(count: Int) = "and $count more"
+    override val goBack = "Go back to before this"
+    override fun changedName(text: String) = "Name: $text"
+    override fun changedServings(text: String) = "Servings: $text"
+    override fun changedMinutes(text: String) = "Minutes: $text"
+    override fun changedNote(text: String) = "Your note: $text"
+    override val howDidItGo = "How did it go?"
+    override val removeFromTimeline = "Remove from the timeline"
+
+    override fun publishedAs(text: String) = "Published as: $text"
+    override val servingsField = "Servings"
+    override val servingsCalled = "Called"
+    override val minutesField = "Minutes"
+    override val ingredient = "Ingredient"
+    override val addIngredient = "Add an ingredient"
+    override val step = "Step"
+    override val addStep = "Add a step"
+    override val noteHint = "Anything you want to remember"
+    override fun authorNotesStay(count: Int) =
+        if (count == 1) "The note from the author stays as they wrote it and is not edited here."
+        else "The $count notes from the author stay as they wrote them and are not edited here."
+    override val deleteRecipe = "Delete this recipe"
+    override val deleteRecipeHelp = "This removes it from your library. It cannot be undone."
+    override val sectionHint = "Section, such as For the sauce"
+    override val section = "Section"
+    override val up = "Up"
+    override val down = "Down"
+    override val revert = "Revert"
+
+    override val newShort = "New"
+    override val newCookbook = "New cookbook"
+    override val renameCookbook = "Rename cookbook"
+    override val deleteCookbook = "Delete this cookbook"
+    override fun moveToUnfiled(count: Int) = when (count) {
+        0 -> "There are no recipes in it."
+        1 -> "The recipe in it moves to Unfiled. Nothing is deleted."
+        else -> "The $count recipes in it move to Unfiled. Nothing is deleted."
+    }
+    override val unfiled = "Unfiled"
+    override val newChapter = "New chapter"
+    override val renameChapter = "Rename chapter"
+    override fun removeNamed(name: String) = "Remove $name?"
+    override fun staysIn(cookbook: String) = "The recipes in it stay in $cookbook."
+    override val nothingFiled =
+        "Nothing filed here yet. File a recipe from the recipe itself, using File in."
+
+    override val noListYet =
+        "No shopping list yet. Make one here, then add recipes to it from the recipe itself."
+    override val newList = "New list"
+    override val renameList = "Rename list"
+    override val yourLists = "Your lists"
+    override val archivedLists = "Archived lists"
+    override val archived = "Archived"
+    override val archive = "Archive"
+    override val bringBack = "Bring back"
+    override val showAll = "Show all"
+    override val hideTicked = "Hide what I've got"
+    override val deleteListHelp = "The list goes. The recipes on it stay in your library."
+    override val whichAisle = "Which aisle?"
+    override val recipesOnList = "Recipes on this list"
+    override val noRecipesOnList = "None yet. Open a recipe and use Add to list."
+    override val addYourself = "Add something yourself"
+    override val noRecipes = "no recipes"
+    override val setByYou = "set by you"
+    override val you = "You"
+    override fun addsUpTo(amount: String) = "The recipes add up to $amount."
+    override fun addsUpToHelp(amount: String) =
+        "The recipes add up to $amount. Your figure stays until something changes this item."
+    override val amount = "Amount"
+    override val sameAs = "Same as…"
+    override val aisle = "Aisle…"
+    override val automatic = "Automatic"
+    override fun isSameAs(name: String) = "$name is the same as"
+    override val search = "Search"
+    override val addToAList = "Add to a list"
+    override fun atServings(count: String) = "At ${servings(count)}."
+    override fun addedTo(list: String) = "Added to $list"
+
+    override val importRecipe = "Import a recipe"
+    override val recipeAddress = "Recipe address"
+    override val pasteInstead = "Paste or type the recipe instead"
+    override val openFile = "Open a file from another app"
+    override val shareHint =
+        "You can also share a link to Cuisson from your browser, which is usually quicker."
+    override val typeOrPaste = "Type or paste a recipe"
+    override val title = "Title"
+    override val ingredientsAndMethod = "Ingredients and method"
+    override val pasteHelp = "Paste it however it is written. Headings help but are not needed."
+    override val next = "Continue"
+    override val readingFile = "Reading the file"
+    override val refused = "That site refused us"
+    override fun refusedHelp(status: Int) =
+        "It answered $status rather than sending the page. This is the site's decision and " +
+            "nothing you can change. Copying the recipe text and pasting it will still work."
+    override val noNetwork = "Cuisson could not reach the network"
+    override val noNetworkHelp =
+        "The request never got as far as a server. Either this device is offline, or Cuisson " +
+            "has been denied the network: some Android systems let you decide that for each " +
+            "app, and it can be switched off without you noticing."
+    override val openSettings = "Open settings"
+    override val didNotWork = "That did not work"
+    override val alreadyHave = "You already have this"
+    override val alreadyHaveHelp = "Saved from the same address."
+    override val openIt = "Open it"
+    override val saveSecond = "Save a second copy"
+    override fun recipesInFile(count: Int) = "${recipeCount(count)} in this file"
+    override val chooseAll = "Choose all"
+    override val chooseNone = "Choose none"
+    override val alreadyHere = "Already in Cuisson"
+    override fun saveCount(count: Int) = "Save $count"
+    override fun savedRecipes(count: Int) = if (count == 1) saved else "Saved $count recipes"
+    override val saved = "Saved"
+    override fun ingredientsAndSteps(ingredients: Int, steps: Int) =
+        "${ingredientCount(ingredients)} · ${many(steps, "step")}"
+    override val noIngredientsFound = "No ingredients were found."
+    override val noMethodFound = "No method was found."
+    override val noTitleFound = "No title was found."
+    override val pageTextOnly =
+        "No recipe markup on this page. The text is here so you can salvage it, but nothing " +
+            "has been understood."
+    override val missingNotes =
+        "This recipe refers to notes that were not part of the recipe data. Check the " +
+            "original page before cooking."
+    override val servingsUnread = "The serving count could not be read."
+    override val timingsUnread = "The timings could not be read."
+    override val fromSiteData = "from the site's own recipe data"
+    override val fromPage = "read from the page"
+    override val fromModel = "assembled by a model"
+    override val fromPageText = "page text only"
+    override val typedIn = "typed in"
+    override val notARecipe = "That could not be read as a recipe."
+    override val fileTooLarge =
+        "That file is too large for this phone to open in one go. Export fewer recipes at a " +
+            "time from the other app."
+    override val noRecipeInFile =
+        "There is no recipe in that file that Cuisson can read. It opens exports from " +
+            "Paprika, Mela, Mealie, Tandoor and Nextcloud Cookbook, and saved web pages."
+
+    override val addThese = "Add these recipes?"
+    override val addTheseHelp =
+        "Cuisson will add what is in this file to your recipes. Nothing you have is replaced " +
+            "or removed."
+    override fun exported(count: Int) = "Exported ${recipeCount(count)}."
+    override val exportFailed = "The export file could not be written."
+    override val pictureUnread = "That picture could not be read."
+    override val fileUnread = "That file could not be opened."
+    override val notAnExport = "This file is not a Cuisson export file."
+    override val exportDamaged =
+        "This export file is damaged, so nothing was restored from it."
+    override val exportNewer =
+        "This export file was made by a newer version of Cuisson. Update the app to restore it."
+    override fun restored(added: Int, updated: Int, copies: Int): String {
+        val parts = listOfNotNull(
+            "$added added".takeIf { added > 0 },
+            "$updated updated".takeIf { updated > 0 },
+            (if (copies == 1) "1 kept as a copy" else "$copies kept as copies").takeIf { copies > 0 },
+        )
+        return if (parts.isEmpty()) "Nothing new: everything in that file is already here."
+        else "Restored. ${parts.joinToString(", ")}."
+    }
+
+    override val noSteps = "No steps"
+    override fun stepOf(step: Int, total: Int) = "Step $step of $total"
+    override fun partOf(part: Int, total: Int) = "Part $part of $total"
+    override fun timerLabel(recipe: String, step: Int) = "$recipe, step $step"
+    override fun note(label: String?) = "Note ${label.orEmpty()}".trim()
+    override val cookedIt = "I cooked it"
+    override val start = "Start"
+    override val stop = "Stop"
+    override val mayBeLate = "Android may hold this back by a few minutes. Allow exact alarms"
+    override val addedToRecord = "Added to your cooking record"
+    override val timerFinished = "Timer finished"
+    override val timeIsUp = "Time is up."
+    override val timersRunning = "Timers running"
+    override val timersRunningHelp = "The countdown while a timer is running."
+    override val timersDone = "Timers finished"
+    override val timersDoneHelp = "The alert when a timer reaches zero."
+
+    override val measures = "Measures"
+    override val measuresHelp =
+        "Recipes keep what their author wrote. This only changes how they are shown."
+    override val metric = "Metric"
+    override val metricDetail = "Grams, millilitres, °C"
+    override val imperial = "Imperial"
+    override val imperialDetail = "Ounces, cups, °F"
+    override val asWritten = "As written"
+    override val asWrittenDetail = "Whatever the recipe says"
+    override fun about(version: String) = "Cuisson $version. Free software under the GPLv3."
+}
+
+/** A no-break space goes before ? ! : ; and inside quotes, as French typesetting asks. */
+private const val NB = "\u00a0"
+
+private object French : Words {
+    private fun many(count: Int, one: String, more: String = one + "s") =
+        "$count ${if (count < 2) one else more}"
+
+    override val add = "Ajouter"
+    override val back = "Retour"
+    override val cancel = "Annuler"
+    override val close = "Fermer"
+    override val create = "Créer"
+    override val delete = "Supprimer"
+    override val discard = "Abandonner"
+    override val edit = "Modifier"
+    override val keepIt = "Garder"
+    override val name = "Nom"
+    override val remove = "Retirer"
+    override val rename = "Renommer"
+    override val save = "Enregistrer"
+    override val share = "Partager"
+    override val ingredients = "Ingrédients"
+    override val method = "Préparation"
+    override val yourNote = "Votre note"
+    override val recipes = "Recettes"
+    override val cookbooks = "Livres"
+    override val shopping = "Courses"
+    override val empty = "vide"
+    override val untitled = "Recette sans titre"
+    override fun recipeCount(count: Int) = many(count, "recette")
+    override fun servings(count: String) =
+        if (count.substringBefore('.').let { it == "0" || it == "1" }) "$count portion" else "$count portions"
+    override val servingsUnit = "portions"
+    override fun minutes(count: Int) = "$count min"
+    override fun ingredientCount(count: Int) = many(count, "ingrédient")
+    override fun deleteNamed(name: String) = "Supprimer «$NB$name$NB»$NB?"
+
+    override val import = "Importer"
+    override val export = "Exporter"
+    override val restore = "Restaurer"
+    override val settings = "Réglages"
+    override val searchHint = "Chercher une recette, un ingrédient"
+    override val clear = "Effacer"
+    override val nothingMatches = "Aucune recette ne correspond."
+    override val nothingYet = "Rien ici pour l'instant."
+    override val nothingYetHelp =
+        "Partagez le lien d'une recette vers Cuisson depuis n'importe quelle application, ou " +
+            "touchez Importer pour en coller un."
+    override val newestFirst = "Récentes d'abord"
+    override val aToZ = "De A à Z"
+    override val quickestFirst = "Rapides d'abord"
+    override val lastCooked = "Dernières cuisinées"
+    override fun savedCount(count: Int) = many(count, "recette")
+    override fun shownOf(shown: Int, total: Int) = "$shown sur $total"
+    override fun usingMostOf(names: String) = "Qui utilisent le plus$NB: $names"
+    override fun orLess(minutes: Int) = "$minutes min ou moins"
+    override val neverCooked = "Jamais cuisinées"
+    override fun without(names: String) = "Sans $names"
+    override fun uses(count: Int, asked: Int) = "En utilise $count sur $asked"
+    override val needsReview = "à vérifier"
+
+    override val openOriginal = "Ouvrir la page d'origine"
+    override val cook = "Cuisiner"
+    override val addToList = "Courses"
+    override val fileIn = "Classer"
+    override val notInAChapter = "Hors chapitre"
+    override val hideAuthorNotes = "Masquer les notes de l'auteur"
+    override fun authorNotes(count: Int) = "Notes de l'auteur · $count"
+    override fun writtenBy(name: String?) = "Source$NB: ${name ?: "l'auteur de la recette"}."
+    override fun writtenFor(count: String) = "prévue pour $count"
+    override val edited = "modifié"
+    override val optional = "facultatif"
+    override fun refersTo(notes: String) = "renvoie à $notes, non récupérée"
+    override val today = "aujourd'hui"
+    override val yesterday = "hier"
+    override fun cookedTimes(count: Int, last: String?) =
+        "Cuisinée $count fois" + (last?.let { " · la dernière$NB: $it" } ?: "")
+    override fun timerFor(seconds: Int) = "minuteur " + when {
+        seconds < 60 -> "$seconds s"
+        seconds < 3600 -> "${seconds / 60} min"
+        seconds % 3600 == 0 -> "${seconds / 3600} h"
+        else -> "${seconds / 3600} h ${(seconds % 3600 / 60).toString().padStart(2, '0')}"
+    }
+    override val tags = "Étiquettes"
+    override val newTags = "Nouvelles étiquettes, séparées par des virgules"
+    override val yourPhoto = "Votre photo"
+    override val changePhoto = "Changer la photo"
+    override val removePhoto = "Retirer la photo"
+
+    override val asText = "En texte"
+    override val asTextDetail = "Pour un message ou un e-mail"
+    override val print = "Imprimer ou enregistrer en PDF"
+    override val printDetail = "Avec votre photo, si vous en avez pris une"
+    override val forCuisson = "Pour un autre Cuisson"
+    override val forCuissonDetail = "Un fichier que l'application sait ouvrir"
+    override val staysHere =
+        "La photo et les notes de l'auteur, ainsi que votre note, restent sur ce téléphone."
+
+    override val hideTimeline = "Masquer l'historique"
+    override fun timeline(count: Int) = "Historique · $count"
+    override val rateOrNote = "Noter ou commenter"
+    override val rateIt = "Noter ou ajouter un commentaire"
+    override val added = "Ajoutée"
+    override val changed = "Modifiée"
+    override fun cooked(rating: Int?) = "Cuisinée" + (rating?.let { " · $it sur 5" } ?: "")
+    override fun cookedOn(day: String) = "Cuisinée le $day"
+    override fun andMore(count: Int) = "et $count de plus"
+    override val goBack = "Revenir à la version d'avant"
+    override fun changedName(text: String) = "Nom$NB: $text"
+    override fun changedServings(text: String) = "Portions$NB: $text"
+    override fun changedMinutes(text: String) = "Minutes$NB: $text"
+    override fun changedNote(text: String) = "Votre note$NB: $text"
+    override val howDidItGo = "Alors, c'était comment$NB?"
+    override val removeFromTimeline = "Retirer de l'historique"
+
+    override fun publishedAs(text: String) = "Publié ainsi$NB: $text"
+    override val servingsField = "Portions"
+    override val servingsCalled = "Unité"
+    override val minutesField = "Minutes"
+    override val ingredient = "Ingrédient"
+    override val addIngredient = "Ajouter un ingrédient"
+    override val step = "Étape"
+    override val addStep = "Ajouter une étape"
+    override val noteHint = "Ce que vous voulez retenir"
+    override fun authorNotesStay(count: Int) =
+        if (count < 2) "La note de l'auteur reste telle quelle et ne se modifie pas ici."
+        else "Les $count notes de l'auteur restent telles quelles et ne se modifient pas ici."
+    override val deleteRecipe = "Supprimer cette recette"
+    override val deleteRecipeHelp =
+        "Elle disparaîtra de vos recettes. C'est définitif."
+    override val sectionHint = "Partie, par exemple Pour la sauce"
+    override val section = "Partie"
+    override val up = "Monter"
+    override val down = "Descendre"
+    override val revert = "Rétablir"
+
+    override val newShort = "Nouveau"
+    override val newCookbook = "Nouveau livre"
+    override val renameCookbook = "Renommer le livre"
+    override val deleteCookbook = "Supprimer ce livre"
+    override fun moveToUnfiled(count: Int) = when (count) {
+        0 -> "Il ne contient aucune recette."
+        1 -> "Sa recette passe dans «${NB}Non classées$NB». Rien n'est supprimé."
+        else -> "Ses $count recettes passent dans «${NB}Non classées$NB». Rien n'est supprimé."
+    }
+    override val unfiled = "Non classées"
+    override val newChapter = "Nouveau chapitre"
+    override val renameChapter = "Renommer le chapitre"
+    override fun removeNamed(name: String) = "Retirer «$NB$name$NB»$NB?"
+    override fun staysIn(cookbook: String) = "Ses recettes restent dans «$NB$cookbook$NB»."
+    override val nothingFiled =
+        "Rien n'est classé ici. Ouvrez une recette et touchez Classer."
+
+    override val noListYet =
+        "Aucune liste de courses. Créez-en une ici, puis ajoutez-y des recettes depuis leur page."
+    override val newList = "Nouvelle liste"
+    override val renameList = "Renommer la liste"
+    override val yourLists = "Vos listes"
+    override val archivedLists = "Listes archivées"
+    override val archived = "Archivées"
+    override val archive = "Archiver"
+    override val bringBack = "Reprendre"
+    override val showAll = "Tout afficher"
+    override val hideTicked = "Masquer ce que j'ai"
+    override val deleteListHelp = "La liste disparaît. Ses recettes restent dans Cuisson."
+    override val whichAisle = "Quel rayon$NB?"
+    override val recipesOnList = "Recettes de cette liste"
+    override val noRecipesOnList = "Aucune. Ouvrez une recette et touchez Courses."
+    override val addYourself = "Ajouter autre chose"
+    override val noRecipes = "aucune recette"
+    override val setByYou = "fixé par vous"
+    override val you = "Vous"
+    override fun addsUpTo(amount: String) = "Total des recettes$NB: $amount."
+    override fun addsUpToHelp(amount: String) =
+        "Total des recettes$NB: $amount. Votre quantité reste tant que rien ne change pour cet article."
+    override val amount = "Quantité"
+    override val sameAs = "Identique à…"
+    override val aisle = "Rayon…"
+    override val automatic = "Automatique"
+    override fun isSameAs(name: String) = "$name, c'est la même chose que"
+    override val search = "Chercher"
+    override val addToAList = "Ajouter à une liste"
+    override fun atServings(count: String) = "Pour ${servings(count)}."
+    override fun addedTo(list: String) = "Ajoutée à «$NB$list$NB»"
+
+    override val importRecipe = "Importer une recette"
+    override val recipeAddress = "Adresse de la recette"
+    override val pasteInstead = "Coller ou écrire la recette"
+    override val openFile = "Ouvrir un fichier d'une autre application"
+    override val shareHint =
+        "Vous pouvez aussi partager un lien vers Cuisson depuis votre navigateur. C'est " +
+            "souvent plus rapide."
+    override val typeOrPaste = "Écrire ou coller une recette"
+    override val title = "Titre"
+    override val ingredientsAndMethod = "Ingrédients et préparation"
+    override val pasteHelp =
+        "Collez le texte tel quel. Des intertitres aident, sans être obligatoires."
+    override val next = "Continuer"
+    override val readingFile = "Lecture du fichier"
+    override val refused = "Ce site a refusé"
+    override fun refusedHelp(status: Int) =
+        "Il a répondu $status au lieu d'envoyer la page. C'est la décision du site et vous n'y " +
+            "pouvez rien. Copier le texte de la recette et le coller ici marche toujours."
+    override val noNetwork = "Cuisson n'a pas pu accéder au réseau"
+    override val noNetworkHelp =
+        "La demande n'a atteint aucun serveur. Soit ce téléphone est hors ligne, soit l'accès " +
+            "au réseau est refusé à Cuisson$NB: certaines versions d'Android laissent choisir " +
+            "pour chaque application, et on peut le couper sans s'en rendre compte."
+    override val openSettings = "Ouvrir les réglages"
+    override val didNotWork = "Ça n'a pas marché"
+    override val alreadyHave = "Vous avez déjà cette recette"
+    override val alreadyHaveHelp = "Enregistrée depuis la même adresse."
+    override val openIt = "L'ouvrir"
+    override val saveSecond = "Enregistrer une copie"
+    override fun recipesInFile(count: Int) = "${recipeCount(count)} dans ce fichier"
+    override val chooseAll = "Tout choisir"
+    override val chooseNone = "Ne rien choisir"
+    override val alreadyHere = "Déjà dans Cuisson"
+    override fun saveCount(count: Int) = "Enregistrer ($count)"
+    override fun savedRecipes(count: Int) =
+        if (count < 2) saved else "$count recettes enregistrées"
+    override val saved = "Recette enregistrée"
+    override fun ingredientsAndSteps(ingredients: Int, steps: Int) =
+        "${ingredientCount(ingredients)} · ${many(steps, "étape")}"
+    override val noIngredientsFound = "Aucun ingrédient trouvé."
+    override val noMethodFound = "Aucune préparation trouvée."
+    override val noTitleFound = "Aucun titre trouvé."
+    override val pageTextOnly =
+        "Cette page ne décrit pas sa recette. Voici son texte pour que vous puissiez en " +
+            "récupérer l'essentiel, mais rien n'a été compris."
+    override val missingNotes =
+        "Cette recette renvoie à des notes qui n'ont pas été récupérées. Regardez la page " +
+            "d'origine avant de cuisiner."
+    override val servingsUnread = "Le nombre de portions n'a pas pu être lu."
+    override val timingsUnread = "Les durées n'ont pas pu être lues."
+    override val fromSiteData = "d'après les données du site"
+    override val fromPage = "lue dans la page"
+    override val fromModel = "assemblée par un modèle"
+    override val fromPageText = "texte de la page seulement"
+    override val typedIn = "écrite à la main"
+    override val notARecipe = "Impossible d'y lire une recette."
+    override val fileTooLarge =
+        "Ce fichier est trop lourd pour être ouvert d'un coup sur ce téléphone. Exportez " +
+            "moins de recettes à la fois depuis l'autre application."
+    override val noRecipeInFile =
+        "Cuisson n'a trouvé aucune recette dans ce fichier. Il ouvre les exports de Paprika, " +
+            "Mela, Mealie, Tandoor et Nextcloud Cookbook, ainsi que les pages web enregistrées."
+
+    override val addThese = "Ajouter ces recettes$NB?"
+    override val addTheseHelp =
+        "Cuisson ajoutera le contenu de ce fichier à vos recettes. Rien de ce que vous avez " +
+            "n'est remplacé ni supprimé."
+    override fun exported(count: Int) =
+        many(count, "recette exportée", "recettes exportées") + "."
+    override val exportFailed = "Le fichier d'export n'a pas pu être écrit."
+    override val pictureUnread = "Cette image n'a pas pu être lue."
+    override val fileUnread = "Ce fichier n'a pas pu être ouvert."
+    override val notAnExport = "Ce n'est pas un fichier d'export de Cuisson."
+    override val exportDamaged =
+        "Ce fichier d'export est abîmé. Rien n'a été restauré."
+    override val exportNewer =
+        "Ce fichier d'export vient d'une version plus récente de Cuisson. Mettez l'application " +
+            "à jour pour le restaurer."
+    override fun restored(added: Int, updated: Int, copies: Int): String {
+        val parts = listOfNotNull(
+            many(added, "ajoutée").takeIf { added > 0 },
+            many(updated, "mise à jour", "mises à jour").takeIf { updated > 0 },
+            many(copies, "gardée en copie", "gardées en copie").takeIf { copies > 0 },
+        )
+        return if (parts.isEmpty()) "Rien de nouveau$NB: tout ce que contient ce fichier est déjà là."
+        else "Restauration terminée. ${parts.joinToString(", ").sentenceCase()}."
+    }
+
+    override val noSteps = "Aucune étape"
+    override fun stepOf(step: Int, total: Int) = "Étape $step sur $total"
+    override fun partOf(part: Int, total: Int) = "Partie $part sur $total"
+    override fun timerLabel(recipe: String, step: Int) = "$recipe, étape $step"
+    override fun note(label: String?) = "Note ${label.orEmpty()}".trim()
+    override val cookedIt = "C'est cuisiné"
+    override val start = "Démarrer"
+    override val stop = "Arrêter"
+    override val mayBeLate =
+        "Android peut retarder ce minuteur de quelques minutes. Autoriser les alarmes exactes"
+    override val addedToRecord = "Ajoutée à votre historique"
+    override val timerFinished = "Minuteur terminé"
+    override val timeIsUp = "C'est l'heure."
+    override val timersRunning = "Minuteurs en cours"
+    override val timersRunningHelp = "Le décompte pendant qu'un minuteur tourne."
+    override val timersDone = "Minuteurs terminés"
+    override val timersDoneHelp = "L'alerte quand un minuteur arrive à zéro."
+
+    override val measures = "Mesures"
+    override val measuresHelp =
+        "Les recettes gardent ce que leur auteur a écrit. Seul l'affichage change."
+    override val metric = "Métriques"
+    override val metricDetail = "Grammes, millilitres, °C"
+    override val imperial = "Américaines"
+    override val imperialDetail = "Onces, tasses, °F"
+    override val asWritten = "Telles quelles"
+    override val asWrittenDetail = "Ce que dit la recette"
+    override fun about(version: String) = "Cuisson $version. Logiciel libre sous licence GPLv3."
+}

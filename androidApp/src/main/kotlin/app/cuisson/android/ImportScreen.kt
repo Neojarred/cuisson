@@ -66,23 +66,18 @@ fun ImportScreen(
             )
             is ImportState.Working -> Working(state.url)
             is ImportState.Reviewing -> Review(state, onSave, onCancel)
-            is ImportState.ReadingFile -> Working("Reading the file")
+            is ImportState.ReadingFile -> Working(words.readingFile)
             is ImportState.Found -> Found(state, onChoose, onSaveFound, onCancel)
             is ImportState.Refused -> Message(
-                heading = "That site refused us",
-                body = "It answered ${state.status} rather than sending the page. This is " +
-                    "the site's decision and nothing you can change. Copying the recipe " +
-                    "text and pasting it will still work.",
+                heading = words.refused,
+                body = words.refusedHelp(state.status),
                 onCancel = onCancel,
             )
             is ImportState.NoNetworkPermission -> Message(
-                heading = "Cuisson could not reach the network",
-                body = "The request never got as far as a server. Either this device is " +
-                    "offline, or Cuisson has been denied the network: some Android " +
-                    "systems let you decide that for each app, and it can be switched " +
-                    "off without you noticing.",
+                heading = words.noNetwork,
+                body = words.noNetworkHelp,
                 onCancel = onCancel,
-                action = "Open settings" to onOpenSettings,
+                action = words.openSettings to onOpenSettings,
             )
             is ImportState.AlreadyHave -> AlreadyHave(
                 state = state,
@@ -91,7 +86,7 @@ fun ImportScreen(
                 onCancel = onCancel,
             )
             is ImportState.Broke -> Message(
-                heading = "That did not work",
+                heading = words.didNotWork,
                 body = state.reason,
                 onCancel = onCancel,
             )
@@ -111,33 +106,32 @@ private fun AskForUrl(
 ) {
     Column(modifier = Modifier.padding(20.dp)) {
         Spacer(Modifier.height(16.dp))
-        Text("Import a recipe", style = MaterialTheme.typography.headlineSmall)
+        Text(words.importRecipe, style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
             value = input,
             onValueChange = onChanged,
-            label = { Text("Recipe address") },
+            label = { Text(words.recipeAddress) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { onSubmit(input) }, enabled = input.isNotBlank()) {
-                Text("Import")
+                Text(words.import)
             }
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { Text(words.cancel) }
         }
         Spacer(Modifier.height(24.dp))
         TextButton(onClick = onTypeInstead, contentPadding = PaddingValues(0.dp)) {
-            Text("Paste or type the recipe instead")
+            Text(words.pasteInstead)
         }
         TextButton(onClick = onOpenFile, contentPadding = PaddingValues(0.dp)) {
-            Text("Open a file from another app")
+            Text(words.openFile)
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "You can also share a link to Cuisson from your browser, which is " +
-                "usually quicker.",
+            text = words.shareHint,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -163,12 +157,12 @@ private fun TypeRecipe(
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
         Spacer(Modifier.height(16.dp))
-        Text("Type or paste a recipe", style = MaterialTheme.typography.headlineSmall)
+        Text(words.typeOrPaste, style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
             value = title,
             onValueChange = { onChanged(it, body) },
-            label = { Text("Title") },
+            label = { Text(words.title) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -176,21 +170,21 @@ private fun TypeRecipe(
         OutlinedTextField(
             value = body,
             onValueChange = { onChanged(title, it) },
-            label = { Text("Ingredients and method") },
+            label = { Text(words.ingredientsAndMethod) },
             modifier = Modifier.fillMaxWidth().weight(1f),
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Paste it however it is written. Headings help but are not needed.",
+            text = words.pasteHelp,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { onDone(title, body) }, enabled = body.isNotBlank()) {
-                Text("Continue")
+                Text(words.next)
             }
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { Text(words.cancel) }
         }
     }
 }
@@ -225,7 +219,7 @@ private fun Message(
             action?.let { (label, onClick) ->
                 Button(onClick = onClick) { Text(label) }
             }
-            TextButton(onClick = onCancel) { Text("Close") }
+            TextButton(onClick = onCancel) { Text(words.close) }
         }
     }
 }
@@ -246,7 +240,7 @@ private fun AlreadyHave(
 ) {
     Column(modifier = Modifier.padding(20.dp)) {
         Spacer(Modifier.height(16.dp))
-        Text("You already have this", style = MaterialTheme.typography.headlineSmall)
+        Text(words.alreadyHave, style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(12.dp))
         Text(
             text = state.existing.title,
@@ -255,17 +249,17 @@ private fun AlreadyHave(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Saved from the same address.",
+            text = words.alreadyHaveHelp,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onOpen) { Text("Open it") }
-            TextButton(onClick = onImportAnyway) { Text("Save a second copy") }
+            Button(onClick = onOpen) { Text(words.openIt) }
+            TextButton(onClick = onImportAnyway) { Text(words.saveSecond) }
         }
         Spacer(Modifier.height(4.dp))
-        TextButton(onClick = onCancel, contentPadding = PaddingValues(0.dp)) { Text("Cancel") }
+        TextButton(onClick = onCancel, contentPadding = PaddingValues(0.dp)) { Text(words.cancel) }
     }
 }
 
@@ -297,7 +291,7 @@ private fun Review(
                     Spacer(Modifier.height(12.dp))
                 }
                 Text(
-                    text = draft.title.ifBlank { "Untitled recipe" },
+                    text = draft.title.ifBlank { words.untitled },
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Spacer(Modifier.height(6.dp))
@@ -311,7 +305,7 @@ private fun Review(
                     Warnings(draft)
                 }
                 Spacer(Modifier.height(20.dp))
-                Heading("Ingredients")
+                Heading(words.ingredients)
             }
             itemsIndexed(draft.ingredientLines) { index, line ->
                 val previous = draft.ingredientLines.getOrNull(index - 1)?.group
@@ -330,7 +324,7 @@ private fun Review(
             }
             item {
                 Spacer(Modifier.height(20.dp))
-                Heading("Method")
+                Heading(words.method)
             }
             itemsIndexed(draft.steps) { index, step ->
                 Row(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -363,8 +357,8 @@ private fun Review(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(onClick = { onSave(draft) }) { Text("Save") }
-            TextButton(onClick = onCancel) { Text("Discard") }
+            Button(onClick = { onSave(draft) }) { Text(words.save) }
+            TextButton(onClick = onCancel) { Text(words.discard) }
         }
     }
 }
@@ -384,7 +378,7 @@ private fun Found(
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
             val count = state.items.size
             Text(
-                text = if (count == 1) "1 recipe in this file" else "$count recipes in this file",
+                text = words.recipesInFile(count),
                 style = MaterialTheme.typography.headlineSmall,
             )
             if (count > 1) {
@@ -392,7 +386,7 @@ private fun Found(
                 TextButton(
                     onClick = { onChoose(state.copy(chosen = if (state.chosen == all) emptySet() else all)) },
                     contentPadding = PaddingValues(0.dp),
-                ) { Text(if (state.chosen == all) "Choose none" else "Choose all") }
+                ) { Text(if (state.chosen == all) words.chooseNone else words.chooseAll) }
             }
         }
         LazyColumn(modifier = Modifier.weight(1f)) {
@@ -417,10 +411,10 @@ private fun Found(
                         Text(recipe.title)
                         Text(
                             text = when {
-                                recipe.id in state.already -> "Already in Cuisson"
-                                recipe.ingredients.isEmpty() -> "No ingredients were found."
-                                recipe.steps.isEmpty() -> "No method was found."
-                                else -> "${recipe.ingredients.size} ingredients · ${recipe.steps.size} steps"
+                                recipe.id in state.already -> words.alreadyHere
+                                recipe.ingredients.isEmpty() -> words.noIngredientsFound
+                                recipe.steps.isEmpty() -> words.noMethodFound
+                                else -> words.ingredientsAndSteps(recipe.ingredients.size, recipe.steps.size)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -435,9 +429,9 @@ private fun Found(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(onClick = { onSave(state) }, enabled = state.chosen.isNotEmpty()) {
-                Text(if (state.items.size == 1) "Save" else "Save ${state.chosen.size}")
+                Text(if (state.items.size == 1) words.save else words.saveCount(state.chosen.size))
             }
-            TextButton(onClick = onCancel) { Text("Discard") }
+            TextButton(onClick = onCancel) { Text(words.discard) }
         }
     }
 }
@@ -455,8 +449,7 @@ private fun Warnings(draft: DraftRecipe) {
     Column {
         if (draft.tier == ExtractionTier.PAGE_TEXT) {
             Text(
-                text = "No recipe markup on this page. The text is here so you can salvage " +
-                    "it, but nothing has been understood.",
+                text = words.pageTextOnly,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -474,29 +467,28 @@ private fun Warnings(draft: DraftRecipe) {
 }
 
 private fun explain(warning: ExtractionWarning): String? = when (warning) {
-    ExtractionWarning.NO_INGREDIENTS -> "No ingredients were found."
-    ExtractionWarning.NO_STEPS -> "No method was found."
-    ExtractionWarning.NO_TITLE -> "No title was found."
+    ExtractionWarning.NO_INGREDIENTS -> words.noIngredientsFound
+    ExtractionWarning.NO_STEPS -> words.noMethodFound
+    ExtractionWarning.NO_TITLE -> words.noTitleFound
     ExtractionWarning.REFERENCES_UNCAPTURED_NOTES ->
-        "This recipe refers to notes that were not part of the recipe data. Check the " +
-            "original page before cooking."
+        words.missingNotes
     ExtractionWarning.STEPS_CONTAINED_MARKUP -> null
-    ExtractionWarning.SERVINGS_NOT_UNDERSTOOD -> "The serving count could not be read."
-    ExtractionWarning.DURATION_NOT_UNDERSTOOD -> "The timings could not be read."
+    ExtractionWarning.SERVINGS_NOT_UNDERSTOOD -> words.servingsUnread
+    ExtractionWarning.DURATION_NOT_UNDERSTOOD -> words.timingsUnread
 }
 
 private fun describe(draft: DraftRecipe): String {
     val parts = mutableListOf<String>()
     // "8 personnes" says what it is. A bare "4" does not, so it gets a noun.
-    draft.servingsText?.let { parts += if (it.all(Char::isDigit)) "$it servings" else it }
-    draft.totalMinutes?.let { parts += "$it min" }
-    parts += "${draft.ingredientLines.size} ingredients"
+    draft.servingsText?.let { parts += if (it.all(Char::isDigit)) words.servings(it) else it }
+    draft.totalMinutes?.let { parts += words.minutes(it) }
+    parts += words.ingredientCount(draft.ingredientLines.size)
     parts += when (draft.tier) {
-        ExtractionTier.STRUCTURED -> "from the site's own recipe data"
-        ExtractionTier.SITE_RULE -> "read from the page"
-        ExtractionTier.MODEL -> "assembled by a model"
-        ExtractionTier.PAGE_TEXT -> "page text only"
-        ExtractionTier.HAND_WRITTEN -> "typed in"
+        ExtractionTier.STRUCTURED -> words.fromSiteData
+        ExtractionTier.SITE_RULE -> words.fromPage
+        ExtractionTier.MODEL -> words.fromModel
+        ExtractionTier.PAGE_TEXT -> words.fromPageText
+        ExtractionTier.HAND_WRITTEN -> words.typedIn
     }
     return parts.joinToString(" · ")
 }

@@ -105,14 +105,14 @@ fun RecipeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-                        Text("Back", style = MaterialTheme.typography.labelLarge)
+                        Text(words.back, style = MaterialTheme.typography.labelLarge)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         TextButton(onClick = { sharing = true }, contentPadding = PaddingValues(0.dp)) {
-                            Text("Share", style = MaterialTheme.typography.labelLarge)
+                            Text(words.share, style = MaterialTheme.typography.labelLarge)
                         }
                         TextButton(onClick = onEdit, contentPadding = PaddingValues(0.dp)) {
-                            Text("Edit", style = MaterialTheme.typography.labelLarge)
+                            Text(words.edit, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -135,7 +135,7 @@ fun RecipeScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .clickable(onClickLabel = "Open the original page") { onOpenSource(url) }
+                            .clickable(onClickLabel = words.openOriginal) { onOpenSource(url) }
                             .padding(vertical = 8.dp),
                     )
                 }
@@ -165,20 +165,20 @@ fun RecipeScreen(
                         onClick = { onCook(factor) },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f),
-                    ) { Text("Cook") }
+                    ) { Text(words.cook) }
                     OutlinedButton(
                         onClick = { adding = true },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier.weight(1f),
-                    ) { Text("Add to list", maxLines = 1) }
+                    ) { Text(words.addToList, maxLines = 1) }
                     if (cookbooks.isNotEmpty()) {
                         OutlinedButton(
                             onClick = { filing = true },
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.weight(1f),
-                        ) { Text("File in", maxLines = 1) }
+                        ) { Text(words.fileIn, maxLines = 1) }
                     }
                 }
                 TagsAndPhoto(
@@ -192,11 +192,11 @@ fun RecipeScreen(
                 // someone who has not weighed the sugar yet.
                 recipe.notes?.takeIf { it.isNotBlank() }?.let { note ->
                     Spacer(Modifier.height(24.dp))
-                    SectionHeading("Your note")
+                    SectionHeading(words.yourNote)
                     Text(note, style = MaterialTheme.typography.bodyLarge)
                 }
                 Spacer(Modifier.height(30.dp))
-                SectionHeading("Ingredients")
+                SectionHeading(words.ingredients)
             }
 
             itemsIndexed(recipe.ingredients) { index, line ->
@@ -216,7 +216,7 @@ fun RecipeScreen(
 
             item {
                 Spacer(Modifier.height(24.dp))
-                SectionHeading("Method")
+                SectionHeading(words.method)
             }
 
             itemsIndexed(recipe.steps) { index, step ->
@@ -243,14 +243,14 @@ fun RecipeScreen(
                         contentPadding = PaddingValues(vertical = 8.dp),
                     ) {
                         Text(
-                            text = if (expanded) "Hide the author's notes"
-                            else "Notes from the author · ${recipe.sourceNotes.size}",
+                            text = if (expanded) words.hideAuthorNotes
+                            else words.authorNotes(recipe.sourceNotes.size),
                         )
                     }
                     if (expanded) {
                         Column {
                             Text(
-                                text = "Written by " + (recipe.source.name ?: "the author") + ".",
+                                text = words.writtenBy(recipe.source.name),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -345,7 +345,7 @@ private fun FilingDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = book?.name ?: "File in",
+                text = book?.shownName ?: words.fileIn,
                 style = MaterialTheme.typography.headlineSmall,
             )
         },
@@ -353,7 +353,7 @@ private fun FilingDialog(
             Column {
                 if (book == null) {
                     cookbooks.forEach { cookbook ->
-                        FilingRow(cookbook.name) {
+                        FilingRow(cookbook.shownName) {
                             val chapters = chaptersOf(cookbook)
                             if (chapters.any { !it.isDefault }) {
                                 chosen = cookbook
@@ -365,7 +365,7 @@ private fun FilingDialog(
                 } else {
                     chaptersOf(book).forEach { chapter ->
                         FilingRow(
-                            label = if (chapter.isDefault) "Not in a chapter" else chapter.name,
+                            label = if (chapter.isDefault) words.notInAChapter else chapter.name,
                             onClick = { onPick(chapter) },
                         )
                     }
@@ -374,7 +374,7 @@ private fun FilingDialog(
         },
         confirmButton = {
             TextButton(onClick = { if (book == null) onDismiss() else chosen = null }) {
-                Text(if (book == null) "Cancel" else "Back")
+                Text(if (book == null) words.cancel else words.back)
             }
         },
     )
@@ -436,7 +436,7 @@ private fun ServingsRow(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Stepper("\u2212", enabled = serving > 1) { onChange(serving - 1) }
         Text(
-            text = countText(serving) + " " + (unit ?: "servings"),
+            text = unit?.let { countText(serving) + " " + it } ?: words.servings(countText(serving)),
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
@@ -448,7 +448,7 @@ private fun ServingsRow(
                 contentPadding = PaddingValues(horizontal = 6.dp),
             ) {
                 Text(
-                    text = "written for ${countText(written)}",
+                    text = words.writtenFor(countText(written)),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -487,7 +487,7 @@ private fun IngredientRow(line: IngredientLine, factor: Double, measures: Measur
         if (line.isAmended) {
             Spacer(Modifier.width(6.dp))
             Text(
-                text = "edited",
+                text = words.edited,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -495,7 +495,7 @@ private fun IngredientRow(line: IngredientLine, factor: Double, measures: Measur
         if (line.optional) {
             Spacer(Modifier.width(6.dp))
             Text(
-                text = "optional",
+                text = words.optional,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -520,7 +520,7 @@ private fun StepRow(number: Int, step: Step, captured: Set<String>, measures: Me
             step.durationSeconds?.let { seconds ->
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = timerText(seconds),
+                    text = words.timerFor(seconds).uppercase(),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -535,7 +535,7 @@ private fun StepRow(number: Int, step: Step, captured: Set<String>, measures: Me
             if (missing.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "refers to ${missing.joinToString(", ")}, not captured",
+                    text = words.refersTo(missing.joinToString(", ")),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -549,26 +549,18 @@ private fun StepRow(number: Int, step: Step, captured: Set<String>, measures: Me
  * from one you saved and never cooked, and that is worth saying on the recipe itself.
  */
 private fun cookingRecord(count: Int, lastCooked: Long?): String {
-    val times = if (count == 1) "Cooked once" else "Cooked $count times"
     val last = lastCooked?.let {
         val date = java.time.Instant.ofEpochMilli(it)
             .atZone(java.time.ZoneId.systemDefault())
             .toLocalDate()
         val today = java.time.LocalDate.now()
         when {
-            date == today -> "today"
-            date == today.minusDays(1) -> "yesterday"
+            date == today -> words.today
+            date == today.minusDays(1) -> words.yesterday
             else -> date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
         }
     }
-    return listOfNotNull(times, last?.let { "last $it" }).joinToString(" · ").uppercase()
-}
-
-private fun timerText(seconds: Int): String = when {
-    seconds < 60 -> "$seconds SEC TIMER"
-    seconds < 3600 -> "${seconds / 60} MIN TIMER"
-    seconds % 3600 == 0 -> "${seconds / 3600} H TIMER"
-    else -> "${seconds / 3600} H ${seconds % 3600 / 60} TIMER"
+    return words.cookedTimes(count, last).uppercase()
 }
 
 private fun subtitleFor(recipe: Recipe): String {
@@ -577,7 +569,7 @@ private fun subtitleFor(recipe: Recipe): String {
     // not be trusted, and that has its own mark.
     val parts = mutableListOf<String>()
     // Servings are not repeated here: they have their own control, which can change them.
-    recipe.timings.totalMinutes?.let { parts += "$it min" }
-    if (recipe.extraction.needsReview) parts += "needs review"
+    recipe.timings.totalMinutes?.let { parts += words.minutes(it) }
+    if (recipe.extraction.needsReview) parts += words.needsReview
     return parts.joinToString(" · ")
 }

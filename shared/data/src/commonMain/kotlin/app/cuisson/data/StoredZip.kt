@@ -1,6 +1,9 @@
 package app.cuisson.data
 
-class ExportException(message: String) : Exception(message)
+enum class ExportProblem { NOT_AN_EXPORT, DAMAGED, NEWER }
+
+/** Says what went wrong as a fact, and leaves the sentence to the app in its own language. */
+class ExportException(val problem: ExportProblem) : Exception(problem.name)
 
 /**
  * A zip file with nothing compressed.
@@ -50,18 +53,18 @@ internal object StoredZip {
     } catch (e: ExportException) {
         throw e
     } catch (e: Exception) {
-        throw ExportException(NOT_AN_EXPORT)
+        throw ExportException(ExportProblem.NOT_AN_EXPORT)
     }
 
     private fun readUnchecked(zip: ByteArray): Map<String, ByteArray> {
         val lowest = maxOf(0, zip.size - 22 - 0xffff)
         val end = (zip.size - 22 downTo lowest).firstOrNull { u32(zip, it) == END }
-            ?: throw ExportException(NOT_AN_EXPORT)
+            ?: throw ExportException(ExportProblem.NOT_AN_EXPORT)
         val count = u16(zip, end + 10)
         var at = u32(zip, end + 16)
         val result = linkedMapOf<String, ByteArray>()
         repeat(count) {
-            if (u32(zip, at) != CENTRAL) throw ExportException(DAMAGED)
+            if (u32(zip, at) != CENTRAL) throw ExportException(ExportProblem.DAMAGED)
             val method = u16(zip, at + 10)
             val crc = u32(zip, at + 16)
             val size = u32(zip, at + 20)
@@ -70,11 +73,11 @@ internal object StoredZip {
             val commentLength = u16(zip, at + 32)
             val local = u32(zip, at + 42)
             val name = zip.decodeToString(at + 46, at + 46 + nameLength)
-            if (method != 0) throw ExportException(NOT_AN_EXPORT)
-            if (u32(zip, local) != LOCAL) throw ExportException(DAMAGED)
+            if (method != 0) throw ExportException(ExportProblem.NOT_AN_EXPORT)
+            if (u32(zip, local) != LOCAL) throw ExportException(ExportProblem.DAMAGED)
             val start = local + 30 + u16(zip, local + 26) + u16(zip, local + 28)
             val data = zip.copyOfRange(start, start + size)
-            if (Crc32.of(data) != crc) throw ExportException(DAMAGED)
+            if (Crc32.of(data) != crc) throw ExportException(ExportProblem.DAMAGED)
             result[name] = data
             at += 46 + nameLength + extraLength + commentLength
         }
@@ -92,9 +95,6 @@ internal object StoredZip {
     private const val UTF8_NAMES = 0x0800
     /** 1 January 1980. The moment an Export File was made is in its manifest, not in here. */
     private const val DOS_DATE = (1 shl 5) or 1
-
-    const val NOT_AN_EXPORT = "This file is not a Cuisson export file."
-    const val DAMAGED = "This export file is damaged, so nothing was restored from it."
 }
 
 private class ByteWriter {

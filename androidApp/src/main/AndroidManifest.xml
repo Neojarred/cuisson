@@ -49,7 +49,7 @@
             android:name=".ImportActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:label="Save to Cuisson">
+            android:label="@string/save_to">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

@@ -13,9 +13,9 @@ import kotlin.time.Instant
  * Child identifiers are derived from the recipe's own, which keeps them stable when the
  * same draft is saved twice and avoids needing a random source in shared code.
  */
-fun DraftRecipe.toRecipe(id: String, now: Instant): Recipe = Recipe(
+fun DraftRecipe.toRecipe(id: String, now: Instant, untitled: String = "Untitled recipe"): Recipe = Recipe(
     id = RecipeId(id),
-    title = title.ifBlank { "Untitled recipe" },
+    title = title.ifBlank { untitled },
     rawTitle = rawTitle?.takeIf { it != title },
     source = Source(
         kind = if (sourceUrl != null) SourceKind.WEB else SourceKind.PASTED_TEXT,

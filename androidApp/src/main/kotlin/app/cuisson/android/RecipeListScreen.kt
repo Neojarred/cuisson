@@ -54,9 +54,9 @@ fun RecipeListScreen(
     total: Int,
     onOpen: (Recipe) -> Unit,
     onImport: () -> Unit,
-    title: String = "Recipes",
+    title: String = words.recipes,
     showSearch: Boolean = true,
-    importLabel: String = "Import",
+    importLabel: String = words.import,
     onExport: (() -> Unit)? = null,
     onRestore: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
@@ -117,8 +117,8 @@ fun RecipeListScreen(
                 Text(
                     text = when {
                         total == 0 -> ""
-                        narrowed -> "${recipes.size} of $total"
-                        else -> "$total saved"
+                        narrowed -> words.shownOf(recipes.size, total)
+                        else -> words.savedCount(total)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -129,17 +129,17 @@ fun RecipeListScreen(
                 // phone needs it.
                 onExport?.takeIf { total > 0 }?.let {
                     TextButton(onClick = it) {
-                        Text("Export", style = MaterialTheme.typography.labelMedium)
+                        Text(words.export, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 onRestore?.let {
                     TextButton(onClick = it) {
-                        Text("Restore", style = MaterialTheme.typography.labelMedium)
+                        Text(words.restore, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 onSettings?.let {
                     TextButton(onClick = it) {
-                        Text("Settings", style = MaterialTheme.typography.labelMedium)
+                        Text(words.settings, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -147,7 +147,7 @@ fun RecipeListScreen(
 
             if (recipes.isEmpty() && narrowed) {
                 Text(
-                    text = "Nothing matches that.",
+                    text = words.nothingMatches,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -175,14 +175,14 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         value = query,
         onValueChange = onQueryChange,
         placeholder = {
-            Text("Search recipes and ingredients", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            Text(words.searchHint, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         },
         singleLine = true,
         shape = RoundedCornerShape(14.dp),
         trailingIcon = if (query.isBlank()) null else {
             {
                 TextButton(onClick = { onQueryChange("") }) {
-                    Text("Clear", style = MaterialTheme.typography.labelMedium)
+                    Text(words.clear, style = MaterialTheme.typography.labelMedium)
                 }
             }
         },
@@ -227,33 +227,32 @@ private fun OrderAndTags(
 }
 
 private fun nameOf(order: LibraryOrder): String = when (order) {
-    LibraryOrder.RECENT -> "Newest first"
-    LibraryOrder.TITLE -> "A to Z"
-    LibraryOrder.QUICKEST -> "Quickest first"
-    LibraryOrder.LAST_COOKED -> "Last cooked"
+    LibraryOrder.RECENT -> words.newestFirst
+    LibraryOrder.TITLE -> words.aToZ
+    LibraryOrder.QUICKEST -> words.quickestFirst
+    LibraryOrder.LAST_COOKED -> words.lastCooked
 }
 
 /** Says back what a search was taken to mean, whenever it meant more than its words. */
 private fun meaningOf(meaning: SearchMeaning): String? = listOfNotNull(
-    meaning.have.takeIf { it.isNotEmpty() }?.let { "Using the most of ${it.joinToString(", ")}" },
-    meaning.maxMinutes?.let { "$it min or less" },
-    "Never cooked".takeIf { meaning.neverCooked },
-    meaning.without.takeIf { it.isNotEmpty() }?.let { "Without ${it.joinToString(", ")}" },
+    meaning.have.takeIf { it.isNotEmpty() }?.let { words.usingMostOf(it.joinToString(", ")) },
+    meaning.maxMinutes?.let { words.orLess(it) },
+    words.neverCooked.takeIf { meaning.neverCooked },
+    meaning.without.takeIf { it.isNotEmpty() }?.let { words.without(it.joinToString(", ")) },
 ).joinToString(" · ").takeIf { it.isNotEmpty() }
 
 private fun uses(matched: Int?, result: SearchResult?): String? {
     val asked = result?.meaning?.have?.size ?: return null
-    return matched?.let { "Uses $it of $asked" }
+    return matched?.let { words.uses(it, asked) }
 }
 
 @Composable
 private fun EmptyLibrary() {
     Column {
-        Text("Nothing here yet.", style = MaterialTheme.typography.titleLarge)
+        Text(words.nothingYet, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Share a recipe link to Cuisson from any app, or press Import and " +
-                "paste one.",
+            text = words.nothingYetHelp,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -286,7 +285,7 @@ private fun RecipeRow(recipe: Recipe, uses: String?, onClick: () -> Unit) {
                 if (recipe.extraction.needsReview) {
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "NEEDS REVIEW",
+                        text = words.needsReview.uppercase(),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -312,8 +311,8 @@ private fun RecipeRow(recipe: Recipe, uses: String?, onClick: () -> Unit) {
 
 private fun summaryOf(recipe: Recipe): String {
     val parts = mutableListOf<String>()
-    recipe.timings.totalMinutes?.let { parts += "$it min" }
-    parts += "${recipe.ingredients.size} ingredients"
+    recipe.timings.totalMinutes?.let { parts += words.minutes(it) }
+    parts += words.ingredientCount(recipe.ingredients.size)
     recipe.source.url?.let { url ->
         parts += url.removePrefix("https://").removePrefix("http://")
             .substringBefore('/')

@@ -145,7 +145,7 @@ class LibraryExport(
     fun isExport(bytes: ByteArray): Boolean = runCatching {
         val manifest = StoredZip.read(bytes).getValue("manifest.json").decodeToString()
         json.decodeFromString(ExportManifest.serializer(), manifest).format == EXPORT_FORMAT
-    }.getOrElse { it is ExportException && it.message == StoredZip.DAMAGED }
+    }.getOrElse { it is ExportException && it.problem == ExportProblem.DAMAGED }
 
     private fun pack(
         library: ExportLibrary,
@@ -176,7 +176,7 @@ class LibraryExport(
      *
      * [readImage] reads a stored image, so a recipe kept as a copy keeps its picture.
      * [writeImage] stores a picture for a recipe id and returns its path. Throws
-     * [ExportException] with a sentence fit to show the user if the file cannot be read, and
+     * [ExportException] if the file cannot be read, and
      * in that case writes nothing at all.
      */
     fun restore(
@@ -187,17 +187,15 @@ class LibraryExport(
         val entries = StoredZip.read(zip)
         val manifest = decode(
             ExportManifest.serializer(),
-            entries["manifest.json"] ?: throw ExportException(StoredZip.NOT_AN_EXPORT),
+            entries["manifest.json"] ?: throw ExportException(ExportProblem.NOT_AN_EXPORT),
         )
-        if (manifest.format != EXPORT_FORMAT) throw ExportException(StoredZip.NOT_AN_EXPORT)
+        if (manifest.format != EXPORT_FORMAT) throw ExportException(ExportProblem.NOT_AN_EXPORT)
         if (manifest.formatVersion > EXPORT_FORMAT_VERSION) {
-            throw ExportException(
-                "This export file was made by a newer version of Cuisson. Update the app to restore it."
-            )
+            throw ExportException(ExportProblem.NEWER)
         }
         val library = decode(
             ExportLibrary.serializer(),
-            entries["recipes.json"] ?: throw ExportException(StoredZip.DAMAGED),
+            entries["recipes.json"] ?: throw ExportException(ExportProblem.DAMAGED),
         )
 
         var added = 0
@@ -309,7 +307,7 @@ class LibraryExport(
     private fun <T> decode(serializer: KSerializer<T>, bytes: ByteArray): T = try {
         json.decodeFromString(serializer, bytes.decodeToString())
     } catch (e: Exception) {
-        throw ExportException(StoredZip.DAMAGED)
+        throw ExportException(ExportProblem.DAMAGED)
     }
 
     @OptIn(ExperimentalUuidApi::class)

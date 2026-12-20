@@ -97,11 +97,13 @@ fun CookModeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = { onFinish(false) }, contentPadding = PaddingValues(0.dp)) {
-                    Text("Close", style = MaterialTheme.typography.labelLarge)
+                    Text(words.close, style = MaterialTheme.typography.labelLarge)
                 }
                 Text(
-                    text = if (cards.isEmpty()) "NO STEPS" else "STEP ${cards.getOrNull(pager.currentPage)?.stepNumber ?: 1}" +
-                        " OF ${recipe.steps.size}",
+                    text = (
+                        if (cards.isEmpty()) words.noSteps
+                        else words.stepOf(cards.getOrNull(pager.currentPage)?.stepNumber ?: 1, recipe.steps.size)
+                    ).uppercase(),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -109,7 +111,7 @@ fun CookModeScreen(
                     onClick = { showIngredients = true },
                     contentPadding = PaddingValues(0.dp),
                 ) {
-                    Text("Ingredients", style = MaterialTheme.typography.labelLarge)
+                    Text(words.ingredients, style = MaterialTheme.typography.labelLarge)
                 }
             }
 
@@ -132,7 +134,7 @@ fun CookModeScreen(
                 CookCardView(
                     card = card,
                     measures = measures,
-                    label = "${recipe.title}, step ${card.stepNumber}",
+                    label = words.timerLabel(recipe.title, card.stepNumber),
                     running = mine.firstOrNull { it.id == card.timerId },
                 )
             }
@@ -150,7 +152,7 @@ fun CookModeScreen(
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                     ) {
-                        Text("I cooked it", style = MaterialTheme.typography.titleMedium)
+                        Text(words.cookedIt, style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
@@ -165,7 +167,7 @@ fun CookModeScreen(
                     .padding(bottom = 32.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
-                Text("Ingredients", style = MaterialTheme.typography.headlineSmall)
+                Text(words.ingredients, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(12.dp))
                 recipe.ingredients.forEach { line ->
                     val done = ticked[line.id] == true
@@ -257,7 +259,7 @@ private fun CookCardView(card: CookCard, measures: MeasureSystem, label: String,
         Spacer(Modifier.height(12.dp))
         if (!card.isWholeStep) {
             Text(
-                text = "PART ${card.partOfStep} OF ${card.partsInStep}",
+                text = words.partOf(card.partOfStep, card.partsInStep).uppercase(),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -295,7 +297,7 @@ private fun NoteCard(note: app.cuisson.domain.SourceNote) {
             .padding(16.dp),
     ) {
         Text(
-            text = "NOTE ${note.label.orEmpty()}".trim(),
+            text = words.note(note.label).uppercase(),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -341,7 +343,7 @@ private fun Timer(id: String, seconds: Int, label: String, running: KitchenTimer
                 }
             }) {
                 Text(
-                    text = if (running != null) "Stop" else "Start",
+                    text = if (running != null) words.stop else words.start,
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
@@ -352,7 +354,7 @@ private fun Timer(id: String, seconds: Int, label: String, running: KitchenTimer
         if (lateWarning) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Android may hold this back by a few minutes. Allow exact alarms",
+                text = words.mayBeLate,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.clickable {

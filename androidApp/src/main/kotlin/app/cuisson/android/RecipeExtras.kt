@@ -50,17 +50,17 @@ internal fun TagsAndPhoto(
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         tags.forEach { AssistChip(onClick = onTags, label = { Text(it) }) }
         TextButton(onClick = onTags, contentPadding = PaddingValues(horizontal = 6.dp)) {
-            Text("Tags", style = MaterialTheme.typography.labelLarge)
+            Text(words.tags, style = MaterialTheme.typography.labelLarge)
         }
         TextButton(onClick = onPickPhoto, contentPadding = PaddingValues(horizontal = 6.dp)) {
             Text(
-                if (hasOwnPhoto) "Change photo" else "Your photo",
+                if (hasOwnPhoto) words.changePhoto else words.yourPhoto,
                 style = MaterialTheme.typography.labelLarge,
             )
         }
         if (hasOwnPhoto) {
             TextButton(onClick = onRemovePhoto, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text("Remove photo", style = MaterialTheme.typography.labelLarge)
+                Text(words.removePhoto, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -80,7 +80,7 @@ internal fun TagsDialog(
     fun has(tag: String) = chosen.any { it.equals(tag, ignoreCase = true) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Tags", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(words.tags, style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,7 +97,7 @@ internal fun TagsDialog(
                 OutlinedTextField(
                     value = written,
                     onValueChange = { written = it },
-                    label = { Text("New tags, separated by commas") },
+                    label = { Text(words.newTags) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -107,9 +107,9 @@ internal fun TagsDialog(
             TextButton(onClick = {
                 val new = written.split(',').map { it.trim() }.filter { it.isNotEmpty() && !has(it) }
                 onSave((chosen + new).distinctBy { it.lowercase() })
-            }) { Text("Save") }
+            }) { Text(words.save) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(words.cancel) } },
     )
 }
 
@@ -117,23 +117,23 @@ internal fun TagsDialog(
 internal fun ShareDialog(onPick: (ShareAs) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Share", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(words.share, style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column {
-                ShareRow("As text", "For a message or an email") { onPick(ShareAs.TEXT) }
-                ShareRow("Print or save as PDF", "With your photo, if you took one") {
+                ShareRow(words.asText, words.asTextDetail) { onPick(ShareAs.TEXT) }
+                ShareRow(words.print, words.printDetail) {
                     onPick(ShareAs.PRINT)
                 }
-                ShareRow("For another Cuisson", "A file their app opens") { onPick(ShareAs.FILE) }
+                ShareRow(words.forCuisson, words.forCuissonDetail) { onPick(ShareAs.FILE) }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "The author's photo and notes, and your own note, stay on this phone.",
+                    words.staysHere,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(words.cancel) } },
     )
 }
 
@@ -161,7 +161,7 @@ internal fun TimelineSection(
     Spacer(Modifier.height(12.dp))
     HorizontalDivider()
     TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(vertical = 8.dp)) {
-        Text(if (expanded) "Hide the timeline" else "Timeline · ${events.size}")
+        Text(if (expanded) words.hideTimeline else words.timeline(events.size))
     }
     if (!expanded) return
     events.forEach { event ->
@@ -169,7 +169,7 @@ internal fun TimelineSection(
             Modifier.fillMaxWidth()
                 .then(
                     if (event is TimelineEvent.Cooked) {
-                        Modifier.clickable(onClickLabel = "Rate or add a note") { onCooked(event) }
+                        Modifier.clickable(onClickLabel = words.rateOrNote) { onCooked(event) }
                     } else Modifier
                 )
                 .padding(vertical = 8.dp),
@@ -180,32 +180,32 @@ internal fun TimelineSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             when (event) {
-                is TimelineEvent.Added -> Text("Added", style = MaterialTheme.typography.bodyLarge)
+                is TimelineEvent.Added -> Text(words.added, style = MaterialTheme.typography.bodyLarge)
                 is TimelineEvent.Cooked -> {
                     Text(
-                        "Cooked" + (event.rating?.let { " · $it out of 5" } ?: ""),
+                        words.cooked(event.rating),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(
-                        event.note ?: "Rate it or add a note",
+                        event.note ?: words.rateIt,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (event.note == null) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 is TimelineEvent.Changed -> {
-                    Text("Changed", style = MaterialTheme.typography.bodyLarge)
+                    Text(words.changed, style = MaterialTheme.typography.bodyLarge)
                     event.what.take(SHOWN_DIFFERENCES).forEach { DifferenceRow(it) }
                     if (event.what.size > SHOWN_DIFFERENCES) {
                         Text(
-                            "and ${event.what.size - SHOWN_DIFFERENCES} more",
+                            words.andMore(event.what.size - SHOWN_DIFFERENCES),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     TextButton(
                         onClick = { onWalkBack(event.id) },
                         contentPadding = PaddingValues(0.dp),
-                    ) { Text("Go back to before this", style = MaterialTheme.typography.labelLarge) }
+                    ) { Text(words.goBack, style = MaterialTheme.typography.labelLarge) }
                 }
             }
         }
@@ -216,23 +216,23 @@ private const val SHOWN_DIFFERENCES = 6
 
 @Composable
 private fun DifferenceRow(difference: Difference) {
-    val label = when (difference.part) {
-        Difference.Part.TITLE -> "Name: "
-        Difference.Part.SERVINGS -> "Servings: "
-        Difference.Part.TIME -> "Minutes: "
-        Difference.Part.NOTE -> "Your note: "
-        else -> ""
+    fun say(text: String) = when (difference.part) {
+        Difference.Part.TITLE -> words.changedName(text)
+        Difference.Part.SERVINGS -> words.changedServings(text)
+        Difference.Part.TIME -> words.changedMinutes(text)
+        Difference.Part.NOTE -> words.changedNote(text)
+        else -> text
     }
     difference.before?.let {
         Text(
-            label + it,
+            say(it),
             style = MaterialTheme.typography.bodyMedium,
             textDecoration = TextDecoration.LineThrough,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 3,
         )
     }
-    difference.after?.let { Text(label + it, style = MaterialTheme.typography.bodyMedium, maxLines = 3) }
+    difference.after?.let { Text(say(it), style = MaterialTheme.typography.bodyMedium, maxLines = 3) }
 }
 
 @Composable
@@ -246,7 +246,7 @@ internal fun CookEntryDialog(
     var note by rememberSaveable { mutableStateOf(entry.note.orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Cooked ${dayOf(entry.at)}", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(words.cookedOn(dayOf(entry.at)), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -262,17 +262,17 @@ internal fun CookEntryDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("How did it go?") },
+                    label = { Text(words.howDidItGo) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 TextButton(onClick = onDelete, contentPadding = PaddingValues(0.dp)) {
-                    Text("Remove from the timeline", color = MaterialTheme.colorScheme.error)
+                    Text(words.removeFromTimeline, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(rating, note) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onSave(rating, note) }) { Text(words.save) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(words.cancel) } },
     )
 }
 

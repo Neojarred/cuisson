@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import app.cuisson.data.ExportException
+import app.cuisson.data.ExportProblem
 import app.cuisson.data.RestoreReport
 import app.cuisson.data.LibraryOrder
 import app.cuisson.data.LibrarySearch
@@ -154,18 +155,17 @@ class MainActivity : ComponentActivity() {
                 offered?.let { uri ->
                     AlertDialog(
                         onDismissRequest = { offered = null },
-                        title = { Text("Add these recipes?") },
+                        title = { Text(words.addThese) },
                         text = {
                             Text(
-                                "Cuisson will add what is in this file to your recipes. " +
-                                    "Nothing you have is replaced or removed."
+                                words.addTheseHelp
                             )
                         },
                         confirmButton = {
-                            TextButton(onClick = { offered = null; restore(uri, show = true) }) { Text("Add") }
+                            TextButton(onClick = { offered = null; restore(uri, show = true) }) { Text(words.add) }
                         },
                         dismissButton = {
-                            TextButton(onClick = { offered = null }) { Text("Cancel") }
+                            TextButton(onClick = { offered = null }) { Text(words.cancel) }
                         },
                     )
                 }
@@ -256,13 +256,13 @@ class MainActivity : ComponentActivity() {
                         },
                         lists = lists,
                         onAddToList = { list, servings ->
-                            Toast.makeText(this@MainActivity, "Added to ${list.name}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, words.addedTo(list.name), Toast.LENGTH_SHORT).show()
                             Cuisson.background.launch {
                                 shopping.addRecipe(list.id, open.id, servings, System.currentTimeMillis())
                             }
                         },
                         onNewListWith = { name, servings ->
-                            Toast.makeText(this@MainActivity, "Added to $name", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, words.addedTo(name), Toast.LENGTH_SHORT).show()
                             val id = UUID.randomUUID().toString()
                             Cuisson.background.launch {
                                 val now = System.currentTimeMillis()
@@ -331,19 +331,19 @@ class MainActivity : ComponentActivity() {
                                     selected = tab == Tab.Recipes,
                                     onClick = { tab = Tab.Recipes },
                                     icon = { Icon(RecipesIcon, contentDescription = null) },
-                                    label = { Text("Recipes") },
+                                    label = { Text(words.recipes) },
                                 )
                                 NavigationBarItem(
                                     selected = tab == Tab.Cookbooks,
                                     onClick = { tab = Tab.Cookbooks },
                                     icon = { Icon(CookbooksIcon, contentDescription = null) },
-                                    label = { Text("Cookbooks") },
+                                    label = { Text(words.cookbooks) },
                                 )
                                 NavigationBarItem(
                                     selected = tab == Tab.Shopping,
                                     onClick = { tab = Tab.Shopping },
                                     icon = { Icon(ShoppingIcon, contentDescription = null) },
-                                    label = { Text("Shopping") },
+                                    label = { Text(words.shopping) },
                                 )
                             }
                         },
@@ -458,9 +458,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val stream = contentResolver.openOutputStream(uri) ?: error("no stream")
                 stream.use { it.write(bytes) }
-                val count = recipes.count()
-                if (count == 1L) "Exported 1 recipe." else "Exported $count recipes."
-            }.getOrElse { "The export file could not be written." }
+                words.exported(recipes.count().toInt())
+            }.getOrElse { words.exportFailed }
             runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() }
         }
     }
@@ -474,7 +473,7 @@ class MainActivity : ComponentActivity() {
             val path = images.writeOwn(id.value, uri, now)
             if (path != null) repository.setUserImage(id, path, now)
             else runOnUiThread {
-                Toast.makeText(this@MainActivity, "That picture could not be read.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, words.pictureUnread, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -529,11 +528,15 @@ class MainActivity : ComponentActivity() {
                     writeImage = images::write,
                 )
                 if (show) report.recipes.singleOrNull()?.let { runOnUiThread { openId = it } }
-                restoredSentence(report)
+                words.restored(report.added, report.updated, report.keptAsCopies)
             } catch (e: ExportException) {
-                e.message ?: "That file could not be restored."
+                when (e.problem) {
+                    ExportProblem.NOT_AN_EXPORT -> words.notAnExport
+                    ExportProblem.DAMAGED -> words.exportDamaged
+                    ExportProblem.NEWER -> words.exportNewer
+                }
             } catch (e: Exception) {
-                "That file could not be read."
+                words.fileUnread
             }
             runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() }
         }
@@ -585,19 +588,5 @@ class MainActivity : ComponentActivity() {
         private const val STATE_SETTINGS = "settings"
         private const val STATE_ORDER = "order"
         private const val STATE_TAGS = "tags"
-    }
-}
-
-private fun restoredSentence(report: RestoreReport): String {
-    val parts = buildList {
-        if (report.added > 0) add("${report.added} added")
-        if (report.updated > 0) add("${report.updated} updated")
-        if (report.keptAsCopies == 1) add("1 kept as a copy")
-        if (report.keptAsCopies > 1) add("${report.keptAsCopies} kept as copies")
-    }
-    return if (parts.isEmpty()) {
-        "Nothing new: everything in that file is already here."
-    } else {
-        "Restored. " + parts.joinToString(", ").replaceFirstChar { it.uppercase() } + "."
     }
 }

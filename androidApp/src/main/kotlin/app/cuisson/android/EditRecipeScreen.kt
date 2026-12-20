@@ -140,47 +140,47 @@ fun EditRecipeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     TextButton(onClick = onCancel, contentPadding = PaddingValues(0.dp)) {
-                        Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                        Text(words.cancel, style = MaterialTheme.typography.labelLarge)
                     }
                     TextButton(onClick = ::save, contentPadding = PaddingValues(0.dp)) {
                         Text(
-                            text = "Save",
+                            text = words.save,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Field(title, { title = it }, "Name")
+                Field(title, { title = it }, words.name)
                 val published = recipe.rawTitle
                 if (published != null && published != title) {
-                    RevertRow("Published as: $published") { title = published }
+                    RevertRow(words.publishedAs(published)) { title = published }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Field(
                         value = servings,
                         onChange = { servings = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = "Servings",
+                        label = words.servingsField,
                         modifier = Modifier.width(110.dp),
                         numeric = true,
                     )
                     Field(
                         value = servingsUnit,
                         onChange = { servingsUnit = it },
-                        label = "Called",
+                        label = words.servingsCalled,
                         modifier = Modifier.weight(1f),
                     )
                     Field(
                         value = totalMinutes,
                         onChange = { totalMinutes = it.filter(Char::isDigit) },
-                        label = "Minutes",
+                        label = words.minutesField,
                         modifier = Modifier.width(110.dp),
                         numeric = true,
                     )
                 }
                 Spacer(Modifier.height(24.dp))
-                EditHeading("Ingredients")
+                EditHeading(words.ingredients)
             }
 
             itemsIndexed(ingredients) { index, line ->
@@ -188,15 +188,15 @@ fun EditRecipeScreen(
                     line = line,
                     lines = ingredients,
                     index = index,
-                    placeholder = "Ingredient",
+                    placeholder = words.ingredient,
                     sectionable = true,
                 )
             }
 
             item {
-                AddRow("Add an ingredient") { ingredients.add(EditableLine(null, "", "")) }
+                AddRow(words.addIngredient) { ingredients.add(EditableLine(null, "", "")) }
                 Spacer(Modifier.height(24.dp))
-                EditHeading("Method")
+                EditHeading(words.method)
             }
 
             itemsIndexed(steps) { index, line ->
@@ -204,26 +204,25 @@ fun EditRecipeScreen(
                     line = line,
                     lines = steps,
                     index = index,
-                    placeholder = "Step",
+                    placeholder = words.step,
                     sectionable = false,
                 )
             }
 
             item {
-                AddRow("Add a step") { steps.add(EditableLine(null, "", "")) }
+                AddRow(words.addStep) { steps.add(EditableLine(null, "", "")) }
                 Spacer(Modifier.height(24.dp))
-                EditHeading("Your note")
+                EditHeading(words.yourNote)
                 Field(
                     value = myNote,
                     onChange = { myNote = it },
-                    placeholder = "Anything you want to remember",
+                    placeholder = words.noteHint,
                     multiline = true,
                 )
                 if (recipe.sourceNotes.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "The ${recipe.sourceNotes.size} notes from the author stay as " +
-                            "they wrote them and are not edited here.",
+                        text = words.authorNotesStay(recipe.sourceNotes.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -235,7 +234,7 @@ fun EditRecipeScreen(
                     contentPadding = PaddingValues(vertical = 10.dp),
                 ) {
                     Text(
-                        text = "Delete this recipe",
+                        text = words.deleteRecipe,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -248,17 +247,17 @@ fun EditRecipeScreen(
     if (confirmingDelete) {
         AlertDialog(
             onDismissRequest = { confirmingDelete = false },
-            title = { Text("Delete ${recipe.title}?") },
+            title = { Text(words.deleteNamed(recipe.title)) },
             // Said plainly, because it is true and because there is no server holding a
             // copy. Nothing here can undo it.
-            text = { Text("This removes it from your library. It cannot be undone.") },
+            text = { Text(words.deleteRecipeHelp) },
             confirmButton = {
                 TextButton(onClick = onDelete) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(words.delete, color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingDelete = false }) { Text("Keep it") }
+                TextButton(onClick = { confirmingDelete = false }) { Text(words.keepIt) }
             },
         )
     }
@@ -317,7 +316,7 @@ private fun LineEditor(
             Field(
                 value = line.section,
                 onChange = { lines[index] = line.copy(section = it) },
-                placeholder = "Section, such as For the sauce",
+                placeholder = words.sectionHint,
                 small = true,
             )
         }
@@ -329,15 +328,15 @@ private fun LineEditor(
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (sectionable) {
-                SmallAction("Section", enabled = !showSection) { asked = true }
+                SmallAction(words.section, enabled = !showSection) { asked = true }
             }
             Spacer(Modifier.weight(1f))
-            SmallAction("Up", enabled = index > 0) { lines.swap(index, index - 1) }
-            SmallAction("Down", enabled = index < lines.lastIndex) { lines.swap(index, index + 1) }
-            SmallAction("Remove") { lines.removeAt(index) }
+            SmallAction(words.up, enabled = index > 0) { lines.swap(index, index - 1) }
+            SmallAction(words.down, enabled = index < lines.lastIndex) { lines.swap(index, index + 1) }
+            SmallAction(words.remove) { lines.removeAt(index) }
         }
         if (line.isAmended) {
-            RevertRow("Published as: ${line.source}") {
+            RevertRow(words.publishedAs(line.source.orEmpty())) {
                 lines[index] = line.copy(text = line.source.orEmpty())
             }
         }
@@ -359,7 +358,7 @@ private fun RevertRow(original: String, onRevert: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        SmallAction("Revert", onClick = onRevert)
+        SmallAction(words.revert, onClick = onRevert)
     }
 }
 
@@ -396,7 +395,7 @@ private fun EditHeading(text: String) {
 /**
  * A label sits above the box permanently; a placeholder disappears as soon as there is
  * anything in it. The recipe's own details are worth labelling once. A list of twenty
- * ingredients is not worth the word "Ingredient" twenty times.
+ * ingredients is not worth the word words.ingredient twenty times.
  */
 @Composable
 private fun Field(

@@ -41,31 +41,31 @@ fun SettingsScreen(
         ) {
             Spacer(Modifier.height(6.dp))
             TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-                Text("Back", style = MaterialTheme.typography.labelLarge)
+                Text(words.back, style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(10.dp))
-            Text("Settings", style = MaterialTheme.typography.headlineMedium)
+            Text(words.settings, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(24.dp))
-            Text("Measures", style = MaterialTheme.typography.titleLarge)
+            Text(words.measures, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Recipes keep what their author wrote. This only changes how they are shown.",
+                words.measuresHelp,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            Choice("Metric", "Grams, millilitres, °C", measures == MeasureSystem.METRIC) {
+            Choice(words.metric, words.metricDetail, measures == MeasureSystem.METRIC) {
                 onMeasures(MeasureSystem.METRIC)
             }
-            Choice("Imperial", "Ounces, cups, °F", measures == MeasureSystem.IMPERIAL) {
+            Choice(words.imperial, words.imperialDetail, measures == MeasureSystem.IMPERIAL) {
                 onMeasures(MeasureSystem.IMPERIAL)
             }
-            Choice("As written", "Whatever the recipe says", measures == MeasureSystem.AS_WRITTEN) {
+            Choice(words.asWritten, words.asWrittenDetail, measures == MeasureSystem.AS_WRITTEN) {
                 onMeasures(MeasureSystem.AS_WRITTEN)
             }
             Spacer(Modifier.height(28.dp))
             Text(
-                "Cuisson $version. Free software under the GPLv3.",
+                words.about(version),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

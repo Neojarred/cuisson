@@ -2,6 +2,7 @@ package app.cuisson.data
 
 import app.cuisson.domain.Recipe
 import app.cuisson.text.MeasureSystem
+import app.cuisson.text.Words
 import app.cuisson.text.displayIngredient
 import app.cuisson.text.convertStep
 
@@ -18,7 +19,7 @@ fun recipeAsText(
     measures: MeasureSystem = MeasureSystem.AS_WRITTEN,
     language: String = "en",
 ): String = buildString {
-    val words = ShareWords.of(language)
+    val words = Words.of(language)
     appendLine(recipe.title)
     facts(recipe, factor, words)?.let(::appendLine)
     appendLine()
@@ -43,7 +44,7 @@ fun recipeAsPage(
     language: String = "en",
     photo: String? = null,
 ): String = buildString {
-    val words = ShareWords.of(language)
+    val words = Words.of(language)
     append("<!doctype html><html lang=\"$language\"><head><meta charset=\"utf-8\"><title>")
     append(recipe.title.escaped())
     append("</title><style>")
@@ -71,26 +72,13 @@ fun recipeAsPage(
     append("</body></html>")
 }
 
-private class ShareWords(
-    val ingredients: String,
-    val method: String,
-    val servings: String,
-    val minutes: String,
-) {
-    companion object {
-        fun of(language: String) =
-            if (language == "fr") ShareWords("Ingrédients", "Préparation", "personnes", "min")
-            else ShareWords("Ingredients", "Method", "servings", "min")
-    }
-}
-
-private fun facts(recipe: Recipe, factor: Double, words: ShareWords): String? = listOfNotNull(
+private fun facts(recipe: Recipe, factor: Double, words: Words): String? = listOfNotNull(
     recipe.servings?.let {
         val count = it.count * factor
         val shown = if (count % 1.0 == 0.0) count.toInt().toString() else count.toString()
-        "$shown ${it.unit ?: words.servings}"
+        it.unit?.let { unit -> "$shown $unit" } ?: words.servings(shown)
     },
-    recipe.timings.totalMinutes?.let { "$it ${words.minutes}" },
+    recipe.timings.totalMinutes?.let { words.minutes(it) },
 ).joinToString(" · ").takeIf { it.isNotEmpty() }
 
 /** Lines under their headings, in the order they are written. */

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Only what Android itself shows. Everything the app says is in Words.kt, shared with iOS. -->
 <resources>
     <string name="app_name">Cuisson</string>
+    <string name="save_to">Save to Cuisson</string>
 </resources>

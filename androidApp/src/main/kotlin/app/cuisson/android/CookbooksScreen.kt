@@ -61,13 +61,13 @@ fun CookbooksScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Cookbooks", style = MaterialTheme.typography.displaySmall)
+                Text(words.cookbooks, style = MaterialTheme.typography.displaySmall)
                 Button(
                     onClick = { naming = true },
                     shape = RoundedCornerShape(9.dp),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                 ) {
-                    Text("New", style = MaterialTheme.typography.titleMedium)
+                    Text(words.newShort, style = MaterialTheme.typography.titleMedium)
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -83,7 +83,7 @@ fun CookbooksScreen(
 
     if (naming) {
         NameDialog(
-            title = "New cookbook",
+            title = words.newCookbook,
             onDismiss = { naming = false },
             onConfirm = { name ->
                 naming = false
@@ -103,13 +103,12 @@ private fun CookbookRow(cookbook: Cookbook, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(cookbook.name, style = MaterialTheme.typography.titleLarge)
+            Text(cookbook.shownName, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
             Text(
                 text = when (cookbook.recipeCount) {
-                    0 -> "empty"
-                    1 -> "1 recipe"
-                    else -> "${cookbook.recipeCount} recipes"
+                    0 -> words.empty
+                    else -> words.recipeCount(cookbook.recipeCount)
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -134,15 +133,15 @@ fun NameDialog(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                placeholder = { Text("Name") },
+                placeholder = { Text(words.name) },
             )
         },
         confirmButton = {
             TextButton(
                 onClick = { onConfirm(name) },
                 enabled = name.isNotBlank(),
-            ) { Text("Create") }
+            ) { Text(words.create) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(words.cancel) } },
     )
 }

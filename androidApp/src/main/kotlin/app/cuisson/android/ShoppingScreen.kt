@@ -153,20 +153,19 @@ fun ShoppingScreen(
             Spacer(Modifier.height(20.dp))
 
             if (lists.none { !it.archived }) {
-                Text("Shopping", style = MaterialTheme.typography.displaySmall)
+                Text(words.shopping, style = MaterialTheme.typography.displaySmall)
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "No shopping list yet. Make one here, then add recipes to it " +
-                        "from the recipe itself.",
+                    text = words.noListYet,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = { naming = true }, shape = RoundedCornerShape(9.dp)) {
-                    Text("New list")
+                    Text(words.newList)
                 }
                 if (lists.any { it.archived }) {
-                    TextButton(onClick = { choosing = true }) { Text("Archived lists") }
+                    TextButton(onClick = { choosing = true }) { Text(words.archivedLists) }
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -181,13 +180,13 @@ fun ShoppingScreen(
                             maxLines = 2,
                         )
                         Text(
-                            text = "Your lists",
+                            text = words.yourLists,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
                     TextButton(onClick = { hideTicked = !hideTicked }) {
-                        Text(if (hideTicked) "Show all" else "Hide what I've got")
+                        Text(if (hideTicked) words.showAll else words.hideTicked)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -229,7 +228,7 @@ fun ShoppingScreen(
                     .padding(bottom = 32.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
-                Text("Your lists", style = MaterialTheme.typography.headlineSmall)
+                Text(words.yourLists, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(8.dp))
                 lists.filter { !it.archived }.forEach { list ->
                     ListRow(list) {
@@ -238,12 +237,12 @@ fun ShoppingScreen(
                     }
                 }
                 TextButton(onClick = { naming = true }, contentPadding = PaddingValues(0.dp)) {
-                    Text("New list")
+                    Text(words.newList)
                 }
                 val archived = lists.filter { it.archived }
                 if (archived.isNotEmpty()) {
                     Spacer(Modifier.height(16.dp))
-                    Label("Archived")
+                    Label(words.archived)
                     archived.forEach { list ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -254,9 +253,9 @@ fun ShoppingScreen(
                             TextButton(onClick = {
                                 onRevive(list.id)
                                 choosing = false
-                            }) { Text("Bring back") }
+                            }) { Text(words.bringBack) }
                             TextButton(onClick = { deleting = list }) {
-                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                                Text(words.delete, color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -267,7 +266,7 @@ fun ShoppingScreen(
 
     if (naming) {
         NameDialog(
-            title = "New list",
+            title = words.newList,
             onDismiss = { naming = false },
             onConfirm = { name ->
                 naming = false
@@ -279,7 +278,7 @@ fun ShoppingScreen(
 
     if (renaming && view != null) {
         NameDialog(
-            title = "Rename list",
+            title = words.renameList,
             initial = view.summary.name,
             onDismiss = { renaming = false },
             onConfirm = { name ->
@@ -292,15 +291,15 @@ fun ShoppingScreen(
     deleting?.let { list ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Delete ${list.name}?") },
-            text = { Text("The list goes. The recipes on it stay in your library.") },
+            title = { Text(words.deleteNamed(list.name)) },
+            text = { Text(words.deleteListHelp) },
             confirmButton = {
                 TextButton(onClick = {
                     onDelete(list.id)
                     deleting = null
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text(words.delete, color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep it") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(words.keepIt) } },
         )
     }
 
@@ -332,7 +331,7 @@ fun ShoppingScreen(
     aisleFor?.let { item ->
         AlertDialog(
             onDismissRequest = { aisleFor = null },
-            title = { Text("Which aisle?") },
+            title = { Text(words.whichAisle) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Aisle.entries.forEach { aisle ->
@@ -352,7 +351,7 @@ fun ShoppingScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { aisleFor = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { aisleFor = null }) { Text(words.cancel) } },
         )
     }
 }
@@ -380,10 +379,10 @@ private fun ListBody(
 ) {
     LazyColumn {
         item {
-            Label("Recipes on this list")
+            Label(words.recipesOnList)
             if (view.recipes.isEmpty()) {
                 Text(
-                    text = "None yet. Open a recipe and use Add to list.",
+                    text = words.noRecipesOnList,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -407,7 +406,7 @@ private fun ListBody(
                                     contentPadding = PaddingValues(horizontal = 8.dp),
                                 ) { Text("−", style = MaterialTheme.typography.titleMedium) }
                                 Text(
-                                    text = "${count(servings)} servings",
+                                    text = words.servings(count(servings)),
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                                 TextButton(
@@ -417,7 +416,7 @@ private fun ListBody(
                             }
                         }
                     }
-                    TextButton(onClick = { onRemoveRecipe(recipe.recipeId) }) { Text("Remove") }
+                    TextButton(onClick = { onRemoveRecipe(recipe.recipeId) }) { Text(words.remove) }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -425,11 +424,11 @@ private fun ListBody(
                 OutlinedTextField(
                     value = ownText,
                     onValueChange = onOwnTextChange,
-                    placeholder = { Text("Add something yourself") },
+                    placeholder = { Text(words.addYourself) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onAddOwn, enabled = ownText.isNotBlank()) { Text("Add") }
+                TextButton(onClick = onAddOwn, enabled = ownText.isNotBlank()) { Text(words.add) }
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -462,10 +461,10 @@ private fun ListBody(
             Spacer(Modifier.height(28.dp))
             HorizontalDivider()
             Row {
-                TextButton(onClick = onRename) { Text("Rename") }
-                TextButton(onClick = onArchive) { Text("Archive") }
+                TextButton(onClick = onRename) { Text(words.rename) }
+                TextButton(onClick = onArchive) { Text(words.archive) }
                 TextButton(onClick = onDelete) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(words.delete, color = MaterialTheme.colorScheme.error)
                 }
             }
             Spacer(Modifier.height(48.dp))
@@ -510,7 +509,7 @@ private fun ItemRow(
             )
             if (item.amount.isNotEmpty()) {
                 Text(
-                    text = item.amount + if (item.setByHand) " · set by you" else "",
+                    text = item.amount + if (item.setByHand) " · ${words.setByYou}" else "",
                     style = MaterialTheme.typography.labelMedium,
                     color = faded,
                     textDecoration = if (item.ticked) TextDecoration.LineThrough else null,
@@ -525,7 +524,7 @@ private fun ItemRow(
                     is Contribution.FromRecipe -> Column(Modifier.padding(vertical = 4.dp)) {
                         Text(
                             text = contribution.title +
-                                (contribution.servings?.let { " · ${count(it)} servings" } ?: ""),
+                                (contribution.servings?.let { " · " + words.servings(count(it)) } ?: ""),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.clickable { onOpenRecipe(contribution.recipeId) },
@@ -538,32 +537,32 @@ private fun ItemRow(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = "You",
+                                text = words.you,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                             Text(contribution.line, style = MaterialTheme.typography.bodyMedium)
                         }
-                        TextButton(onClick = { onRemoveOwn(contribution.ownId) }) { Text("Remove") }
+                        TextButton(onClick = { onRemoveOwn(contribution.ownId) }) { Text(words.remove) }
                     }
                 }
             }
             if (item.setByHand && item.computed.isNotEmpty()) {
                 Text(
-                    text = "The recipes add up to ${item.computed}.",
+                    text = words.addsUpTo(item.computed),
                     style = MaterialTheme.typography.bodySmall,
                     color = faded,
                 )
             }
             Row {
                 TextButton(onClick = onAmount, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("Amount")
+                    Text(words.amount)
                 }
                 TextButton(onClick = onSameAs, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("Same as…")
+                    Text(words.sameAs)
                 }
                 TextButton(onClick = onAisle, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("Aisle…")
+                    Text(words.aisle)
                 }
             }
         }
@@ -584,21 +583,20 @@ private fun AmountDialog(item: ShoppingItem, onDismiss: () -> Unit, onSave: (Str
                     value = text,
                     onValueChange = { text = it },
                     singleLine = true,
-                    placeholder = { Text(item.computed.ifEmpty { "Amount" }) },
+                    placeholder = { Text(item.computed.ifEmpty { words.amount }) },
                 )
                 if (item.computed.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "The recipes add up to ${item.computed}. Your figure stays " +
-                            "until something changes this item.",
+                        text = words.addsUpToHelp(item.computed),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(text) }) { Text(words.save) } },
         dismissButton = {
-            TextButton(onClick = { onSave("") }, enabled = item.setByHand) { Text("Automatic") }
+            TextButton(onClick = { onSave("") }, enabled = item.setByHand) { Text(words.automatic) }
         },
     )
 }
@@ -627,14 +625,14 @@ private fun SameAsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${item.name} is the same as") },
+        title = { Text(words.isSameAs(item.name)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     singleLine = true,
-                    placeholder = { Text("Search") },
+                    placeholder = { Text(words.search) },
                 )
                 Spacer(Modifier.height(8.dp))
                 onList.forEach { other ->
@@ -647,7 +645,7 @@ private fun SameAsDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(words.cancel) } },
     )
 }
 
@@ -675,9 +673,8 @@ private fun ListRow(list: ShoppingListSummary, onClick: () -> Unit) {
         Text(list.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Text(
             text = when (list.recipeCount) {
-                0 -> "no recipes"
-                1 -> "1 recipe"
-                else -> "${list.recipeCount} recipes"
+                0 -> words.noRecipes
+                else -> words.recipeCount(list.recipeCount)
             },
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -711,12 +708,12 @@ fun AddToListDialog(
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add to a list") },
+        title = { Text(words.addToAList) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 servings?.let {
                     Text(
-                        text = "At ${count(it)} servings.",
+                        text = words.atServings(count(it)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -729,22 +726,22 @@ fun AddToListDialog(
                             value = name,
                             onValueChange = { name = it },
                             singleLine = true,
-                            placeholder = { Text("Name") },
+                            placeholder = { Text(words.name) },
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(4.dp))
                         TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank()) {
-                            Text("Create")
+                            Text(words.create)
                         }
                     }
                 } else {
                     TextButton(onClick = { naming = true }, contentPadding = PaddingValues(0.dp)) {
-                        Text("New list")
+                        Text(words.newList)
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(words.cancel) } },
     )
 }
 

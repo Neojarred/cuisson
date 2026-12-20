@@ -155,23 +155,22 @@ class ImportActivity : ComponentActivity() {
                     val now = Clock.System.now()
                     val found = mutableListOf<FoundItem>()
                     OtherAppImport.read(bytes) { one ->
-                        val recipe = one.toRecipe(UUID.randomUUID().toString(), now)
+                        val recipe = one.toRecipe(UUID.randomUUID().toString(), now, words.untitled)
                         one.picture?.let { imageStore.writeFound(recipe.id.value, it) }
                         found += FoundItem(recipe, one.draft.imageUrl)
                     }
                     val already = repository.alreadySaved(found.map { it.recipe })
-                    if (found.isEmpty()) ImportState.Broke(NO_RECIPES)
+                    if (found.isEmpty()) ImportState.Broke(words.noRecipeInFile)
                     else ImportState.Found(
                         items = found,
                         already = already,
                         chosen = found.map { it.recipe.id }.toSet() - already,
                     )
                 } catch (e: Exception) {
-                    ImportState.Broke("That file could not be opened.")
+                    ImportState.Broke(words.fileUnread)
                 } catch (e: OutOfMemoryError) {
                     ImportState.Broke(
-                        "That file is too large for this phone to open in one go. Export " +
-                            "fewer recipes at a time from the other app."
+                        words.fileTooLarge
                     )
                 }
             }
@@ -207,7 +206,7 @@ class ImportActivity : ComponentActivity() {
                     }
                 }
             }
-            val said = if (kept.size == 1) "Saved" else "Saved ${kept.size} recipes"
+            val said = words.savedRecipes(kept.size)
             Toast.makeText(this@ImportActivity, said, Toast.LENGTH_SHORT).show()
             finish()
         }
@@ -248,7 +247,7 @@ class ImportActivity : ComponentActivity() {
         val review = when (outcome) {
             is ImportOutcome.Ready -> ImportState.Reviewing(outcome.draft, clean = true)
             is ImportOutcome.NeedsWork -> ImportState.Reviewing(outcome.draft, clean = false)
-            else -> return ImportState.Broke("That could not be read as a recipe.")
+            else -> return ImportState.Broke(words.notARecipe)
         }
         // The same page imported twice is almost always a mistake rather than an
         // intention, so the recipe already saved from that address is offered first.
@@ -317,7 +316,7 @@ class ImportActivity : ComponentActivity() {
 
     private fun save(draft: DraftRecipe) {
         val id = UUID.randomUUID().toString()
-        val recipe = draft.toRecipe(id, Clock.System.now())
+        val recipe = draft.toRecipe(id, Clock.System.now(), words.untitled)
         val repository = Cuisson.repository(this)
         repository.save(recipe)
 
@@ -340,7 +339,7 @@ class ImportActivity : ComponentActivity() {
                 }
             }
         }
-        Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, words.saved, Toast.LENGTH_SHORT).show()
         finish()
     }
 
@@ -358,8 +357,7 @@ private const val IMPORT_LOG = "CuissonImport"
 private const val STATE_TYPED = "typed"
 private const val STATE_ADDRESS = "address"
 private const val STATE_FILE = "file"
-private const val NO_RECIPES = "There is no recipe in that file that Cuisson can read. It opens " +
-    "exports from Paprika, Mela, Mealie, Tandoor and Nextcloud Cookbook, and saved web pages."
+
 
 /** [imageUrl] is set when the file says where a picture is instead of containing it. */
 data class FoundItem(val recipe: Recipe, val imageUrl: String?)

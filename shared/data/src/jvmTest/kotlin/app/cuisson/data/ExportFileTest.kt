@@ -212,7 +212,7 @@ class ExportFileTest {
         val error = assertFailsWith<ExportException> {
             phone.exports.restore(zip, phone.images::read, phone.images::write)
         }
-        assertTrue(error.message!!.contains("newer version"))
+        assertEquals(ExportProblem.NEWER, error.problem)
     }
 
     @Test
