@@ -1,15 +1,19 @@
--- What this device last agreed with the others about each record.
+-- What this device knows of each record, its own and everybody else's.
 --
--- hash is the record as the others know it and local_hash as this device would write it. They
--- differ only where this device could not keep something, such as a chapter that has not
--- arrived. A record whose local_hash no longer matches was changed here.
+-- hash is the version agreed on. taken_hash is the version last written into the library here,
+-- and differs while the agreed one has not arrived or has nowhere to go. local_hash is what the
+-- library held right after that, so anything else found there later was changed by the user.
 CREATE TABLE sync_record (
     key                 TEXT    NOT NULL PRIMARY KEY,
     hash                TEXT    NOT NULL,
     local_hash          TEXT    NOT NULL,
+    taken_hash          TEXT    NOT NULL,
     bundle              TEXT,
     vector              TEXT    NOT NULL,
-    deleted             INTEGER NOT NULL DEFAULT 0
+    used                TEXT    NOT NULL,
+    gone                TEXT    NOT NULL,
+    gone_used           TEXT    NOT NULL,
+    changed_at          INTEGER NOT NULL DEFAULT 0
 );
 
 -- The newest word from each other device that has been taken in whole.
@@ -26,19 +30,12 @@ CREATE TABLE sync_picture (
 );
 CREATE INDEX sync_picture_hash ON sync_picture(hash);
 
--- Pictures a recipe has and this device does not, yet.
-CREATE TABLE sync_waiting (
-    recipe_id           TEXT    NOT NULL,
-    kind                TEXT    NOT NULL,
-    hash                TEXT    NOT NULL,
-    PRIMARY KEY (recipe_id, kind)
-);
-
 syncRecords:
 SELECT * FROM sync_record;
 
 putSyncRecord:
-INSERT OR REPLACE INTO sync_record(key, hash, local_hash, bundle, vector, deleted) VALUES (?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO sync_record(key, hash, local_hash, taken_hash, bundle, vector, used, gone, gone_used, changed_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 clearSyncRecords:
 DELETE FROM sync_record;
@@ -61,23 +58,15 @@ SELECT path FROM sync_picture WHERE hash = ?;
 putSyncPicture:
 INSERT OR REPLACE INTO sync_picture(path, stamp, hash) VALUES (?, ?, ?);
 
-syncWaiting:
-SELECT * FROM sync_waiting;
-
-putSyncWaiting:
-INSERT OR REPLACE INTO sync_waiting(recipe_id, kind, hash) VALUES (?, ?, ?);
-
-dropSyncWaiting:
-DELETE FROM sync_waiting WHERE recipe_id = ? AND kind = ?;
-
-clearSyncWaiting:
-DELETE FROM sync_waiting;
-
 setPublisherPicture:
 UPDATE recipe SET image_path = ? WHERE id = ?;
 
 setOwnPicture:
 UPDATE recipe SET user_image_path = ? WHERE id = ?;
+
+-- Changes nothing, and makes every screen showing recipes look again.
+nudge:
+UPDATE recipe SET updated_at = updated_at WHERE id = ?;
 
 refile:
 UPDATE recipe SET chapter_id = ? WHERE id = ?;
@@ -109,8 +98,12 @@ INSERT OR REPLACE INTO chapter(id, cookbook_id, name, position) VALUES (?, ?, ?,
 dropChapter:
 DELETE FROM chapter WHERE id = ?;
 
-takeList:
-INSERT OR REPLACE INTO shopping_list(id, name, created_at, last_used_at, archived_at) VALUES (?, ?, ?, ?, ?);
+-- When a list was last used is each device's own business, so a new one counts from its making.
+addList:
+INSERT OR IGNORE INTO shopping_list(id, name, created_at, last_used_at) VALUES (?, ?, ?, ?);
+
+setListArchived:
+UPDATE shopping_list SET archived_at = ? WHERE id = ?;
 
 dropList:
 DELETE FROM shopping_list WHERE id = ?;

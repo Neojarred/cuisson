@@ -12,6 +12,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import app.cuisson.domain.Chapter
 import app.cuisson.domain.Cookbook
@@ -51,6 +52,15 @@ private fun newId(): String = Uuid.random().toString()
 
 private const val REF_SEPARATOR = "\n"
 
+/**
+ * Which reading of steps and ingredient lines the library was last brought up to. Add one
+ * whenever durationInStep or parseIngredient changes what it reads, and every installed library
+ * is read again once at its next launch.
+ */
+internal const val READING = 1
+private const val READ_WITH = "read_with"
+private const val WRITTEN_AT_ONCE = 500
+
 class RecipeRepository(private val database: CuissonDatabase) {
 
     private val queries = database.recipeQueries
@@ -73,6 +83,8 @@ class RecipeRepository(private val database: CuissonDatabase) {
             .asFlow()
             .mapToList(Dispatchers.Default)
             .map(::together)
+            // It reads four more tables, which would otherwise happen on the screen's own thread.
+            .flowOn(Dispatchers.Default)
 
     fun all(): List<Recipe> = together(queries.selectAllRecipes().executeAsList())
 
@@ -431,20 +443,32 @@ class RecipeRepository(private val database: CuissonDatabase) {
      * Mode with no timers at all. Re-importing a library to gain a feature is not a
      * reasonable thing to ask of anyone.
      */
-    fun backfillStepDurations(all: Boolean = false) {
+    /**
+     * Reads timers into steps and amounts out of ingredient lines wherever that has not been
+     * done, and everywhere again when the reading itself has changed. Runs at every launch.
+     *
+     * Everything is read before anything is written, and written a few hundred rows at a time,
+     * because nothing else can use the library while it is being written. Re-reading a large
+     * library at every launch kept the first screen waiting for seconds.
+     */
+    fun backfill() {
+        val settings = database.settingsQueries
+        val all = settings.selectSetting(READ_WITH).executeAsOneOrNull() != READING.toString()
+        backfillStepDurations(all)
+        backfillIngredientParse(all)
+        if (all) settings.putSetting(READ_WITH, READING.toString())
+    }
+
+    internal fun backfillStepDurations(all: Boolean = false) {
         runCatching {
             val pending = if (all) {
-                queries.selectAllSteps().executeAsList().map { it.id to it.text }
-                    .map { (id, text) -> StepText(id, text) }
+                queries.selectAllSteps().executeAsList().map { StepText(it.id, it.text) }
             } else {
-                queries.stepsWithoutDuration().executeAsList()
-                    .map { StepText(it.id, it.text) }
+                queries.stepsWithoutDuration().executeAsList().map { StepText(it.id, it.text) }
             }
-            if (pending.isEmpty()) return
-            database.transaction {
-                pending.forEach { step ->
-                    queries.setStepDuration(durationInStep(step.text)?.toLong(), step.id)
-                }
+            val read = pending.map { it.id to durationInStep(it.text)?.toLong() }
+            read.chunked(WRITTEN_AT_ONCE).forEach { part ->
+                database.transaction { part.forEach { (id, seconds) -> queries.setStepDuration(seconds, id) } }
             }
         }
     }
@@ -456,31 +480,31 @@ class RecipeRepository(private val database: CuissonDatabase) {
      * re-import their library to gain a feature is not a reasonable thing to ask. Pass
      * all = true when the parser itself changes rather than when rows are merely missing.
      */
-    fun backfillIngredientParse(all: Boolean = false) {
+    internal fun backfillIngredientParse(all: Boolean = false) {
         runCatching {
             val pending = if (all) {
                 queries.allIngredientLines().executeAsList().map { StepText(it.id, it.text) }
             } else {
-                queries.ingredientsWithoutParse().executeAsList()
-                    .map { StepText(it.id, it.text) }
+                queries.ingredientsWithoutParse().executeAsList().map { StepText(it.id, it.text) }
             }
-            if (pending.isEmpty()) return
-            database.transaction {
-                pending.forEach { row ->
-                    val read = parseIngredient(row.text)
-                    queries.setIngredientParse(
-                        quantity_min = read.quantityMin,
-                        quantity_max = read.quantityMax,
-                        unit_canonical = read.unit,
-                        unit_system = read.unit?.let { read.unitSystem.name },
-                        unit_alt_canonical = read.altUnit,
-                        unit_alt_system = read.altUnit?.let { read.altSystem.name },
-                        item_text = read.item,
-                        preparation = read.preparation,
-                        optional = if (read.optional) 1L else 0L,
-                        parse_confidence = read.confidence.toDouble(),
-                        id = row.id,
-                    )
+            val read = pending.map { it.id to parseIngredient(it.text) }
+            read.chunked(WRITTEN_AT_ONCE).forEach { part ->
+                database.transaction {
+                    part.forEach { (id, read) ->
+                        queries.setIngredientParse(
+                            quantity_min = read.quantityMin,
+                            quantity_max = read.quantityMax,
+                            unit_canonical = read.unit,
+                            unit_system = read.unit?.let { read.unitSystem.name },
+                            unit_alt_canonical = read.altUnit,
+                            unit_alt_system = read.altUnit?.let { read.altSystem.name },
+                            item_text = read.item,
+                            preparation = read.preparation,
+                            optional = if (read.optional) 1L else 0L,
+                            parse_confidence = read.confidence.toDouble(),
+                            id = id,
+                        )
+                    }
                 }
             }
         }
@@ -526,7 +550,7 @@ class RecipeRepository(private val database: CuissonDatabase) {
         queries.selectRecipeById(id.value).asFlow().mapToList(Dispatchers.Default),
         queries.cookEntriesFor(id.value).asFlow().mapToList(Dispatchers.Default),
         queries.changesOf(id.value).asFlow().mapToList(Dispatchers.Default),
-    ) { _, _, _ -> timeline(id) }
+    ) { _, _, _ -> timeline(id) }.flowOn(Dispatchers.Default)
 
     fun timeline(id: RecipeId): List<TimelineEvent> {
         val now = find(id) ?: return emptyList()

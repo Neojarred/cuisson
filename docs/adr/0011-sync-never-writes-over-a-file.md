@@ -20,6 +20,13 @@ person's edit disappears and nobody is told.
   otherwise win every time.
 - Two edits keep both. The more recently changed one stays and the other becomes a copy beside
   it, which is what restoring an Export File does too. An edit beats a deletion.
+- A deletion only covers what the deleting device had heard of. If someone cooked the recipe or
+  added a line to the list on another phone in the meantime, it stays, together with its cooking
+  record, its Timeline and the lists it was on. Whatever order the phones sync in, they come out
+  the same.
+- A recipe travels as several pieces: its words, its tags, where it is filed, and each picture.
+  Tagging it on one phone while rewriting a step on another is then not a clash, and makes no
+  copy.
 - Nothing is ever concluded from a file that is missing. An unmounted disk shows an empty
   folder, and reading that as "all deleted" would empty every phone.
 - Deletions have to be written down, and those notes stay for good.

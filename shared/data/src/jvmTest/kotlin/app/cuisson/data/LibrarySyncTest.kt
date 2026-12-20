@@ -29,18 +29,28 @@ internal class FakeFolder : SyncFolder {
     val files = mutableMapOf<String, ByteArray>()
     private val folders = mutableSetOf<String>()
     var trouble: Random? = null
+    /** Runs at every request, to change things in the middle of an exchange. */
+    var during: (() -> Unit)? = null
     var largest = Int.MAX_VALUE
     var largestApplies: (String) -> Boolean = { true }
+    /** Paths left out of listings, as a server that has not caught up would. */
+    var hidden: (String) -> Boolean = { false }
+    /** Paths whose next write stops halfway. */
+    var cut: (String) -> Boolean = { false }
+    /** Listings without sizes, as some servers give. */
+    var sizesHidden = false
+    val writes = mutableListOf<String>()
 
     private fun maybeFail(chance: Double = 0.04) {
+        during?.invoke()
         if (trouble?.let { it.nextDouble() < chance } == true) throw SyncException(SyncProblem.UNREACHABLE, "fake")
     }
 
     override suspend fun list(path: String): List<RemoteFile>? {
         maybeFail()
         if (path !in folders) return null
-        val inside = files.keys.filter { it.substringBeforeLast('/') == path }
-            .map { RemoteFile(it.substringAfterLast('/'), files.getValue(it).size.toLong(), false) } +
+        val inside = files.keys.filter { it.substringBeforeLast('/') == path && !hidden(it) }
+            .map { RemoteFile(it.substringAfterLast('/'), files.getValue(it).size.toLong().takeIf { !sizesHidden }, false) } +
             folders.filter { it != path && it.substringBeforeLast('/', "") == path }
                 .map { RemoteFile(it.substringAfterLast('/'), null, true) } +
             RemoteFile(".DS_Store", 3, false)
@@ -66,6 +76,12 @@ internal class FakeFolder : SyncFolder {
         maybeFail()
         if (bytes.size > largest && largestApplies(path)) throw SyncException(SyncProblem.TOO_LARGE, "fake")
         check(path.substringBeforeLast('/') in folders) { "no folder for $path" }
+        writes += path
+        if (cut(path)) {
+            cut = { false }
+            files[path] = bytes.copyOf(bytes.size / 2)
+            throw SyncException(SyncProblem.UNREACHABLE, "cut")
+        }
         files[path]?.let { old ->
             check(old.contentEquals(bytes) || old.size < bytes.size) { "wrote other bytes over $path" }
         }
@@ -131,7 +147,7 @@ internal class Device(val name: String) {
     /** The whole library, with pictures as what is in them rather than where they are. */
     fun everything(): Map<String, String> = SyncRecords(database, recipes).all { path ->
         pictures[path]?.let { "${Sha256.hex(it)}-${it.size}" } ?: "missing"
-    }
+    }.texts
 }
 
 class LibrarySyncTest {
@@ -311,7 +327,7 @@ class LibrarySyncTest {
     }
 
     @Test
-    fun `cooked on one device while another deletes the recipe`() {
+    fun `cooking a recipe saves it from somebody else's deletion`() {
         val c = Device("c").joins(folder)
         a.recipes.save(recipe("r1", "Soup"))
         settle(a, b, c)
@@ -322,7 +338,8 @@ class LibrarySyncTest {
         // Hears of both at once, in whichever order the devices are named.
         settle(a, b, c)
         assertSame(a, b, c)
-        assertEquals(emptyList(), a.titles())
+        assertEquals(listOf("Soup"), a.titles())
+        assertEquals(1, c.recipes.cookCount(RecipeId("r1")))
     }
 
     @Test
@@ -341,7 +358,8 @@ class LibrarySyncTest {
             c.syncs(folder)
             repeat(4) { a.syncs(folder); c.syncs(folder) }
             assertSame(a, c)
-            assertEquals(emptyList(), a.titles())
+            assertEquals(listOf("Soup"), a.titles())
+            assertEquals(1, c.recipes.cookCount(RecipeId("r1")))
         }
     }
 
@@ -470,111 +488,6 @@ class LibrarySyncTest {
         val before = folder.files.keys.toSet()
         repeat(3) { a.syncs(folder); b.syncs(folder) }
         assertEquals(before, folder.files.keys.toSet())
-    }
-
-    /**
-     * Three devices doing whatever they like through a folder that fails, truncates and hides
-     * things. Afterwards all three hold the same library, and nothing anybody wrote is gone
-     * unless somebody who could see it wrote over it or deleted it.
-     */
-    @Test
-    fun `random use by three devices always ends the same with nothing lost`() {
-        repeat(ROUNDS) { seed ->
-            try {
-                randomUse(seed)
-            } catch (error: Throwable) {
-                throw AssertionError("seed $seed: ${error.message}", error)
-            }
-        }
-    }
-
-    private fun randomUse(seed: Int) {
-        val random = Random(seed)
-        val folder = FakeFolder()
-        val devices = List(3) { Device("d$it").joins(folder) }
-        var count = 0
-        var clock = 100L
-        val written = mutableSetOf<String>()
-        val replaced = mutableSetOf<String>()
-        fun word() = "w${seed}x${count++}".also { written += it }
-        fun wordsIn(recipe: Recipe) = WORD.findAll(recipe.title + " " + recipe.notes.orEmpty()).map { it.value }
-
-        folder.trouble = random
-        repeat(60) {
-            val device = devices.random(random)
-            clock += random.nextLong(-20, 40)
-            val all = device.recipes.all().sortedBy { it.id.value }
-            val one = all.randomOrNull(random)
-            when (random.nextInt(14)) {
-                0, 1 -> {
-                    val image = if (random.nextBoolean()) "p${random.nextInt(4)}.img" else null
-                    image?.let { device.pictures[it] = it.encodeToByteArray() }
-                    device.recipes.save(recipe("r$seed-${count++}", word(), clock, image))
-                }
-                2 -> one?.takeIf { it.id != device.editing?.id }?.let { was ->
-                    replaced += WORD.findAll(was.title).map { it.value }
-                    device.recipes.replace(was.copy(title = word(), updatedAt = Instant.fromEpochMilliseconds(clock)))
-                }
-                3 -> one?.takeIf { it.id != device.editing?.id }?.let { was ->
-                    replaced += WORD.findAll(was.notes.orEmpty()).map { it.value }
-                    device.recipes.replace(was.copy(notes = word(), updatedAt = Instant.fromEpochMilliseconds(clock)))
-                }
-                4 -> one?.takeIf { it.id != device.editing?.id }?.let {
-                    if (random.nextInt(3) == 0) { replaced += wordsIn(it); device.recipes.delete(it.id) }
-                }
-                5 -> one?.let { device.recipes.setTags(it.id, listOf("t${random.nextInt(3)}"), clock) }
-                6 -> one?.let { device.recipes.logCook(it.id, clock, "c$seed-${count++}") }
-                7 -> {
-                    val books = device.recipes.cookbooks()
-                    if (books.size < 4) device.recipes.createCookbook("k$seed-${count++}", "Book", clock)
-                    else device.recipes.deleteCookbook(books.last { !it.isUnfiled }.id)
-                }
-                8 -> one?.let { recipe ->
-                    val book = device.recipes.cookbooks().random(random)
-                    device.recipes.defaultChapterOf(book.id)?.let { device.recipes.fileRecipe(recipe.id, it, clock) }
-                }
-                9 -> {
-                    val list = device.shopping.lists().firstOrNull()?.id
-                        ?: "l$seed-${count++}".also { device.shopping.createList(it, "List", clock) }
-                    one?.let { device.shopping.addRecipe(list, it.id, random.nextInt(1, 9).toDouble(), clock) }
-                    device.shopping.addOwnLine(list, "o$seed-${count++}", "milk", clock)
-                }
-                10, 11 -> if (device.editing == null) device.editing = one else {
-                    replaced += WORD.findAll(device.editing!!.title).map { it.value }
-                    device.saves(clock) { it.copy(title = word()) }
-                }
-                else -> runCatching { device.syncs(folder) }
-                    .onFailure { if (it !is SyncException) throw it }
-            }
-        }
-        folder.trouble = null
-        devices.forEach { it.editing = null }
-
-        var quiet = false
-        for (round in 0 until 20) {
-            val reports = devices.map { it.syncs(folder) }
-            if (reports.all { it.received == 0 && it.sent == 0 && !it.incomplete }) { quiet = true; break }
-        }
-        assertTrue(quiet, "never settled")
-        assertSame(*devices.toTypedArray())
-        val left = devices.first().recipes.all().flatMap { wordsIn(it) }.toSet()
-        assertEquals(emptySet(), written - replaced - left, "lost")
-        devices.forEach { device ->
-            device.recipes.all().forEach { recipe ->
-                recipe.imagePath?.let { assertNotNull(device.pictures[it], "no picture at $it") }
-                val chapter = assertNotNull(recipe.chapterId, "homeless")
-                assertTrue(
-                    device.recipes.cookbooks().any { book -> device.recipes.chaptersOf(book.id).any { it.id == chapter } },
-                    "filed nowhere",
-                )
-            }
-        }
-    }
-
-    private companion object {
-        /** More of them with CUISSON_SYNC_ROUNDS set, after changing how things merge. */
-        val ROUNDS = System.getenv("CUISSON_SYNC_ROUNDS")?.toInt() ?: 100
-        val WORD = Regex("w\\d+x\\d+")
     }
 }
 

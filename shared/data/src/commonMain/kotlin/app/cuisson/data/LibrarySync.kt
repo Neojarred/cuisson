@@ -4,6 +4,8 @@ import app.cuisson.data.db.CuissonDatabase
 import app.cuisson.domain.RecipeId
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.yield
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -32,16 +34,30 @@ data class SyncReport(
     val tooLarge: Int = 0,
 )
 
-/** What one device knows, whole. Written again under a new name each time it changes. */
+/**
+ * What one device knows, whole. Written again under a new name each time it changes.
+ *
+ * It names every record in the library, so devices and files are listed once and then referred to
+ * by their place in the list. Some servers take nothing over 1 MB.
+ */
 @Serializable
-internal data class SyncHead(val format: Int = SYNC_FORMAT, val device: String, val records: Map<String, SyncEntry>)
+internal data class SyncHead(
+    val format: Int = SYNC_FORMAT,
+    val device: String,
+    val devices: List<String>,
+    val bundles: List<String>,
+    val records: Map<String, SyncEntry>,
+)
 
 @Serializable
 internal data class SyncEntry(
-    val hash: String = "",
-    val bundle: String? = null,
-    val vector: Vector,
-    val deleted: Boolean = false,
+    @SerialName("h") val hash: String = "",
+    @SerialName("b") val bundle: Int? = null,
+    @SerialName("v") val vector: Map<Int, Int>,
+    @SerialName("u") val used: Map<Int, Int> = emptyMap(),
+    @SerialName("g") val gone: Map<Int, Int> = emptyMap(),
+    @SerialName("gu") val goneUsed: Map<Int, Int> = emptyMap(),
+    val at: Long = 0,
 )
 
 private const val SYNC_FORMAT = 1
@@ -68,8 +84,9 @@ private const val SYNC_FORMAT = 1
  * A change made here is found by comparing the library with what was last agreed. No screen has
  * to report one, so none can forget to.
  *
- * An edit beats a deletion. Two edits to one recipe keep both, the more recently changed one in
- * place and the other as a copy beside it.
+ * An edit beats a deletion, and so does using the thing: cooking a recipe, or writing on a list.
+ * Two edits to the words of one recipe keep both, the more recently changed one in place and the
+ * other as a copy beside it. [merge] holds the rules.
  */
 class LibrarySync(
     private val database: CuissonDatabase,
@@ -87,14 +104,6 @@ class LibrarySync(
     private val settings = database.settingsQueries
     private val json = SyncRecords.JSON
 
-    private data class Row(
-        val hash: String,
-        val local: String,
-        val bundle: String?,
-        val vector: Vector,
-        val deleted: Boolean,
-    )
-
     /**
      * Starts using [folder], joining the library already in it if there is one.
      *
@@ -103,8 +112,9 @@ class LibrarySync(
     suspend fun connect(folder: SyncFolder) = ONE_AT_A_TIME.withLock {
         listOf(ROOT, "$ROOT/devices", "$ROOT/bundles", "$ROOT/pictures").forEach { folder.makeFolder(it) }
         // Two devices starting at the same moment leave two. They share everything else, so
-        // either will do.
-        val library = libraries(folder).minOrNull() ?: newId().also {
+        // either will do, and the one already in use does best.
+        val found = libraries(folder)
+        val library = setting(LIBRARY)?.takeIf { it in found } ?: found.minOrNull() ?: newId().also {
             folder.put("$ROOT/library-$SYNC_FORMAT-$it", it.encodeToByteArray())
         }
         // Reading is not proof of being allowed to write.
@@ -112,11 +122,14 @@ class LibrarySync(
         folder.put(trial, trial.encodeToByteArray())
         folder.delete(trial)
 
-        if (library != setting(LIBRARY)) database.transaction {
-            sync.clearSyncRecords()
-            sync.clearSyncSeen()
-            sync.clearSyncWaiting()
-            put(LIBRARY, library)
+        database.transaction {
+            if (library != setting(LIBRARY)) {
+                sync.clearSyncRecords()
+                sync.clearSyncSeen()
+                put(LIBRARY, library)
+            }
+            // Always, because this may be a phone set up from another one's copy, which would
+            // otherwise go on under the same name as the phone it was copied from.
             becomeNewDevice()
         }
     }
@@ -143,255 +156,141 @@ class LibrarySync(
         }
         val me = device()
 
-        val arriving = if (receive) arriving(folder, devices, me) else Arriving()
-        // Reading and hashing a picture takes a while, so not while the library is held still.
-        recipes.all().forEach { recipe ->
-            listOfNotNull(recipe.imagePath, recipe.userImagePath).forEach { hashOf(it) }
+        val news = if (receive) news(folder, devices, me) else News(emptyList(), false)
+        // Worked out once without changing anything, to learn what has to be fetched. Then again
+        // with the library held still, because it may have been changed in the meantime.
+        val fetched = if (receive) fetch(folder, news, held, me, now) else Fetched()
+        var done = database.transactionWithResult { take(news, fetched, held, me, now, receive, atOnce()) }
+        var received = done.received
+        var incomplete = news.incomplete || done.incomplete
+        val copies = done.copies
+        // Nothing can be read or saved while records are being written, and a whole library takes
+        // seconds. So it arrives in parts, with room in between for whoever is using the app.
+        var goes = done.rows.size
+        while (done.more && goes-- > 0) {
+            yield()
+            done = database.transactionWithResult { take(News(emptyList(), false), fetched, held, me, now, receive, atOnce()) }
+            received += done.received
+            incomplete = incomplete || done.incomplete
         }
-
-        val merged = database.transactionWithResult { merge(arriving, me) }
-        val sent = publish(folder, me, merged, held, ownHeads)
+        val sent = publish(folder, me, done, held, ownHeads)
         put(LAST, now.toString())
-        SyncReport(merged.received, sent.first, merged.copies, arriving.incomplete || merged.incomplete, sent.second)
+        SyncReport(received, sent.first, copies, incomplete, sent.second)
     }
 
     fun lastSynced(): Long? = setting(LAST)?.toLongOrNull()
 
     // What the others wrote.
 
-    private class Arriving(
-        val heads: List<Triple<String, String, SyncHead>> = emptyList(),
-        val contents: Map<String, String> = emptyMap(),
-        /** Where a fetched picture was put, by recipe, kind and hash. */
-        val pictures: Map<Triple<String, String, String>, String> = emptyMap(),
-        val incomplete: Boolean = false,
-    )
+    private class News(val heads: List<Head>, val incomplete: Boolean)
 
-    private suspend fun arriving(folder: SyncFolder, devices: List<RemoteFile>, me: String): Arriving {
+    private class Head(val device: String, val name: String, val records: Map<String, Row>)
+
+    private suspend fun news(folder: SyncFolder, devices: List<RemoteFile>, me: String): News {
         val seen = sync.syncSeen().executeAsList().associate { it.device to it.head }
-        val known = rows()
         var incomplete = false
-
-        val news = devices.map { it.name }.filter { it != me && DEVICE.matches(it) }.sorted().mapNotNull { other ->
+        val heads = devices.map { it.name }.filter { it != me && DEVICE.matches(it) }.sorted().mapNotNull { other ->
             for (name in heads(folder, devices, other)) {
                 if (seen[other] == name) break
-                val head = folder.verified("$ROOT/devices/$other/$name", name.substringAfter('-'))
-                if (head == null) { incomplete = true; continue }
-                val read = json.decodeFromString(SyncHead.serializer(), head.decodeToString())
-                if (read.format > SYNC_FORMAT) throw SyncException(SyncProblem.NEWER, "format ${read.format}")
-                return@mapNotNull Triple(other, name, read)
+                val bytes = folder.verified("$ROOT/devices/$other/$name", name.substringAfter('-'))
+                if (bytes == null) { incomplete = true; continue }
+                val head = json.decodeFromString(SyncHead.serializer(), bytes.decodeToString())
+                if (head.format > SYNC_FORMAT) throw SyncException(SyncProblem.NEWER, "format ${head.format}")
+                fun Map<Int, Int>.named(): Vector = mapKeys { head.devices[it.key] }
+                return@mapNotNull Head(other, name, head.records.mapValues { (_, entry) ->
+                    // Without a file it was never sent, and there is nothing to wait for yet.
+                    Row(if (entry.bundle == null) "" else entry.hash, entry.bundle?.let(head.bundles::get), entry.vector.named(), entry.used.named(), entry.gone.named(), entry.goneUsed.named(), entry.at)
+                })
             }
             null
         }
+        return News(heads, incomplete)
+    }
 
-        // Whatever might be needed. Which of it is gets decided later, with the library held still.
-        val wanted = news.flatMap { (_, _, head) ->
-            head.records.filter { (key, entry) ->
-                val row = known[key]
-                !entry.deleted && (row == null || row.deleted ||
-                    (row.hash != entry.hash && entry.vector.comparedTo(row.vector) != Order.BEFORE))
-            }.values
-        }.distinctBy { it.hash }
-        val contents = mutableMapOf<String, String>()
-        wanted.groupBy { it.bundle }.forEach { (bundle, entries) ->
-            val bytes = bundle?.takeIf { BUNDLE_NAME.matches(it) }?.let { folder.verified("$ROOT/bundles/$it", it) }
-            if (bytes == null) { incomplete = true; return@forEach }
-            val inside = json.decodeFromString(BUNDLE, bytes.decodeToString())
-            entries.forEach { entry -> inside[entry.hash]?.let { contents[entry.hash] = it } ?: run { incomplete = true } }
-        }
+    private class Fetched(
+        val texts: MutableMap<String, String> = mutableMapOf(),
+        /** Where each picture was put. */
+        val pictures: MutableMap<PictureNeed, String> = mutableMapOf(),
+    )
 
-        val fetched = mutableMapOf<Triple<String, String, String>, String>()
-        suspend fun fetch(recipe: String, kind: String, hash: String?) {
-            if (hash == null || !PICTURE_NAME.matches(hash)) return
-            val which = Triple(recipe, kind, hash)
-            if (which in fetched || pathHolding(recipe, kind, hash) != null) return
-            val bytes = folder.verified("$ROOT/pictures/$hash", hash)
-            if (bytes == null) { incomplete = true; return }
-            fetched[which] = keep(recipe, kind, hash, bytes)
-        }
-        news.forEach { (_, _, head) ->
-            head.records.filterKeys { it.startsWith("${SyncRecords.RECIPE}/") }.values.forEach { entry ->
-                val recipe = contents[entry.hash]?.let { json.decodeFromString(ExportRecipe.serializer(), it) } ?: return@forEach
-                fetch(recipe.id, SyncRecords.PUBLISHERS, recipe.image)
-                fetch(recipe.id, SyncRecords.OWN, recipe.userImage)
+    private suspend fun fetch(folder: SyncFolder, news: News, held: Set<String>, me: String, now: Long): Fetched {
+        val fetched = Fetched()
+        val asked = mutableSetOf<Any>()
+        // A picture is only known to be needed once the record naming it is here.
+        repeat(3) {
+            val plan = plan(news, records.all(::hashOf), fetched, held, me, now)
+            val needs = plan.needs.filterKeys { asked.add(it) }
+            val pictures = plan.pictures.filter { asked.add(it) }
+            if (needs.isEmpty() && pictures.isEmpty()) return fetched
+            needs.entries.groupBy({ it.value }, { it.key }).forEach { (bundle, hashes) ->
+                if (!BUNDLE_NAME.matches(bundle)) return@forEach
+                val bytes = folder.verified("$ROOT/bundles/$bundle", bundle) ?: return@forEach
+                val inside = json.decodeFromString(BUNDLE, bytes.decodeToString())
+                hashes.forEach { hash -> inside[hash]?.let { fetched.texts[hash] = it } }
+            }
+            pictures.forEach { need ->
+                if (!PICTURE_NAME.matches(need.name)) return@forEach
+                folder.verified("$ROOT/pictures/${need.name}", need.name)?.let { fetched.pictures[need] = keep(need, it) }
             }
         }
-        // Pictures that had not arrived last time.
-        sync.syncWaiting().executeAsList().forEach { fetch(it.recipe_id, it.kind, it.hash) }
-        return Arriving(news, contents, fetched, incomplete)
+        return fetched
     }
+
+    private fun plan(
+        news: News, library: Records, fetched: Fetched, held: Set<String>, me: String, now: Long, receive: Boolean = true,
+        atOnce: Int = Int.MAX_VALUE,
+    ): Merged = merge(
+        before = rows(),
+        library = library.texts,
+        dates = library.dates,
+        heads = news.heads.map { it.device to it.records },
+        content = fetched.texts::get,
+        hasPicture = { pathWith(it) != null },
+        isWhole = held::contains,
+        beingEdited = { key -> key.startsWith("${SyncRecords.RECIPE}/") && beingEdited(RecipeId(key.substringAfter('/'))) },
+        me = me, now = now, receive = receive, atOnce = atOnce,
+    )
 
     // Both together.
 
-    private class Merged(
+    private class Done(
         val rows: MutableMap<String, Row>,
         val library: Map<String, String>,
         val received: Int,
         val copies: Int,
         val incomplete: Boolean,
+        val more: Boolean,
     )
 
-    private fun merge(arriving: Arriving, me: String): Merged {
+    private fun take(news: News, fetched: Fetched, held: Set<String>, me: String, now: Long, receive: Boolean, atOnce: Int): Done {
         val before = rows()
-        val rows = before.toMutableMap()
-        val library = records.all(::hashOf).toMutableMap()
+        val library = records.all(::hashOf)
+        val merged = plan(news, library, fetched, held, me, now, receive, atOnce)
+        val rows = merged.rows.toMutableMap()
 
-        // What was changed here since the last time.
-        (library.keys + rows.keys).forEach { key ->
-            val now = library[key]?.let(::hash) ?: ""
-            val row = rows[key]
-            when {
-                row == null -> rows[key] = Row(now, now, null, mapOf(me to 1), false)
-                row.local == now -> Unit
-                now == "" -> rows[key] = row.copy(hash = "", local = "", bundle = null, vector = row.vector.bumpedBy(me), deleted = true)
-                else -> rows[key] = Row(now, now, null, row.vector.bumpedBy(me), false)
+        merged.drops.forEach(records::drop)
+        merged.takes.forEach { (key, text) ->
+            records.take(key, text, rows.getValue(key).at) { need ->
+                fetched.pictures[need] ?: pathHolding(need) ?: pathWith(need.name)?.let(pictures::read)?.let { keep(need, it) }
             }
         }
-
-        var incomplete = false
-        var received = 0
-        var copies = 0
-        val touched = mutableSetOf<String>()
-
-        fun picture(recipe: String, kind: String, hash: String): String? =
-            pathHolding(recipe, kind, hash) ?: arriving.pictures[Triple(recipe, kind, hash)]
-
-        fun take(key: String, content: String) {
-            records.take(key, content, ::picture)
-            library[key] = content
-            touched += key
-        }
-
-        arriving.heads.forEach { (other, name, head) ->
-            var whole = true
-            // Recipes where one side deleted and the other went on working.
-            val saved = mutableSetOf<String>()
-            val inOrder = head.records.keys.sortedWith(
-                compareBy({ key -> SyncRecords.ORDER.indexOf(key.substringBefore('/')).let { if (it < 0) 99 else it } }, { it })
-            )
-            for (key in inOrder) {
-                val theirs = head.records.getValue(key)
-                val mine = rows[key]
-                val kind = key.substringBefore('/')
-                val parent = if (kind == SyncRecords.COOK || kind == SyncRecords.CHANGE) key.split('/')[1] else null
-
-                if (mine == null) {
-                    if (theirs.deleted) {
-                        rows[key] = Row("", "", null, theirs.vector, true)
-                        continue
-                    }
-                    val content = arriving.contents[theirs.hash]
-                    if (content == null) { whole = false; continue }
-                    take(key, content)
-                    rows[key] = Row(theirs.hash, "", theirs.bundle, theirs.vector, false)
-                    received++
-                    continue
-                }
-
-                if (kind == SyncRecords.RECIPE && beingEdited(RecipeId(key.substringAfter('/'))) &&
-                    theirs.hash != mine.hash && theirs.vector.comparedTo(mine.vector) != Order.BEFORE
-                ) { whole = false; continue }
-
-                val together = mine.vector.with(theirs.vector)
-                if (mine.deleted == theirs.deleted && (mine.deleted || mine.hash == theirs.hash)) {
-                    rows[key] = mine.copy(vector = together)
-                    continue
-                }
-                val order = theirs.vector.comparedTo(mine.vector)
-                when {
-                    // What hung off a recipe that was saved from deletion is saved with it.
-                    parent in saved && mine.deleted && !theirs.deleted -> {
-                        val content = arriving.contents[theirs.hash]
-                        if (content == null) { whole = false; continue }
-                        take(key, content)
-                        rows[key] = Row(theirs.hash, "", theirs.bundle, together.bumpedBy(me), false)
-                    }
-                    parent in saved && theirs.deleted && !mine.deleted ->
-                        rows[key] = mine.copy(vector = together.bumpedBy(me))
-
-                    order == Order.BEFORE -> Unit
-
-                    order == Order.AFTER && theirs.deleted -> {
-                        records.drop(key)
-                        library -= key
-                        touched += key
-                        rows[key] = Row("", "", null, theirs.vector, true)
-                        received++
-                    }
-                    order != Order.AFTER && theirs.deleted -> {
-                        if (kind == SyncRecords.RECIPE) saved += key.substringAfter('/')
-                        rows[key] = mine.copy(vector = together)
-                    }
-                    else -> {
-                        val content = arriving.contents[theirs.hash]
-                        if (content == null) { whole = false; continue }
-                        if (order == Order.AFTER || mine.deleted) {
-                            if (mine.deleted && order != Order.AFTER && kind == SyncRecords.RECIPE) saved += key.substringAfter('/')
-                            take(key, content)
-                            rows[key] = Row(theirs.hash, "", theirs.bundle, together, false)
-                            received++
-                            continue
-                        }
-                        val ours = library[key]
-                        if (ours == null) {
-                            // A kind of record this version does not know. Either will do, the same everywhere.
-                            if (theirs.hash > mine.hash) rows[key] = mine.copy(hash = theirs.hash, bundle = theirs.bundle, vector = together)
-                            else rows[key] = mine.copy(vector = together)
-                            continue
-                        }
-                        val settled = settle(kind, ours, content)
-                        val hash = hash(settled.kept)
-                        if (settled.kept != ours) take(key, settled.kept)
-                        rows[key] = Row(
-                            hash = hash,
-                            local = mine.local,
-                            bundle = when (hash) { mine.hash -> mine.bundle; theirs.hash -> theirs.bundle; else -> null },
-                            vector = together,
-                            deleted = false,
-                        )
-                        received++
-                        settled.copy?.let { copy ->
-                            val copyKey = "${SyncRecords.RECIPE}/${copy.id}"
-                            // Already made here or by another device, and perhaps thrown away since.
-                            if (copyKey !in rows) {
-                                val original = key.substringAfter('/')
-                                records.take(copyKey, json.encodeToString(ExportRecipe.serializer(), copy)) { recipe, which, wanted ->
-                                    val from = arriving.pictures[Triple(original, which, wanted)] ?: pathWith(wanted)
-                                    from?.let(pictures::read)?.let { keep(recipe, which, wanted, it) }
-                                }
-                                val text = json.encodeToString(ExportRecipe.serializer(), copy)
-                                library[copyKey] = text
-                                touched += copyKey
-                                rows[copyKey] = Row(hash(text), "", null, mapOf(me to 1), false)
-                                copies++
-                            }
-                        }
-                    }
-                }
+        val changed = merged.drops.isNotEmpty() || merged.takes.isNotEmpty()
+        val after = if (changed) records.all(::hashOf).texts else library.texts
+        if (changed) {
+            merged.takes.keys.forEach { key -> rows[key] = rows.getValue(key).let { it.copy(taken = it.hash) } }
+            merged.drops.forEach { key -> rows[key] = rows.getValue(key).copy(taken = "") }
+            // Whatever is different now was done just above and not by the user.
+            (library.texts.keys + after.keys).filter { library.texts[it] != after[it] }.forEach { key ->
+                rows[key]?.let { rows[key] = it.copy(local = after[key]?.let(::recordHash) ?: "") }
             }
-            if (whole) sync.putSyncSeen(other, name) else incomplete = true
-        }
-
-        sync.syncWaiting().executeAsList().filterNot { beingEdited(RecipeId(it.recipe_id)) }.forEach { waiting ->
-            val path = arriving.pictures[Triple(waiting.recipe_id, waiting.kind, waiting.hash)] ?: return@forEach
-            if (waiting.kind == SyncRecords.OWN) sync.setOwnPicture(path, waiting.recipe_id)
-            else sync.setPublisherPicture(path, waiting.recipe_id)
-            sync.dropSyncWaiting(waiting.recipe_id, waiting.kind)
-            touched += "${SyncRecords.RECIPE}/${waiting.recipe_id}"
-        }
-        if (touched.isNotEmpty()) records.settle { rows[it]?.deleted == true }
-
-        // How this device writes what it just took in. Usually exactly as it came.
-        val after = if (touched.isEmpty()) library else records.all(::hashOf)
-        touched.forEach { key -> rows[key]?.let { rows[key] = it.copy(local = after[key]?.let(::hash) ?: "") } }
-        // Gone along with something else, as a recipe's cooking record goes with the recipe. The
-        // others have to be told, or they would keep what this device no longer has.
-        (library.keys - after.keys).filter { it.substringBefore('/') in SyncRecords.KNOWN }.forEach { key ->
-            val row = rows[key]?.takeUnless { it.deleted } ?: return@forEach
-            rows[key] = Row("", "", null, row.vector.bumpedBy(me), true)
+            val chapters = rows.filterKeys { it.startsWith("${SyncRecords.CHAPTER}/") }.entries.groupBy { it.key.substringAfterLast('/') }
+            records.settleShelves { id ->
+                chapters[id]?.all { (key, row) -> row.deleted || SyncRecords.parentsOf(key).any { rows[it]?.deleted == true } } == true
+            }
         }
         rows.forEach { (key, row) -> if (before[key] != row) save(key, row) }
-        return Merged(rows, after, received, copies, incomplete)
+        news.heads.filter { it.device !in merged.unfinished }.forEach { sync.putSyncSeen(it.device, it.name) }
+        return Done(rows, after, merged.takes.size + merged.drops.size, merged.copies, merged.incomplete, merged.more)
     }
 
     // What the others may read.
@@ -399,23 +298,25 @@ class LibrarySync(
     private suspend fun publish(
         folder: SyncFolder,
         me: String,
-        merged: Merged,
+        done: Done,
         held: MutableSet<String>,
         ownHeads: List<String>,
     ): Pair<Int, Int> {
-        val rows = merged.rows
+        val rows = done.rows
         // New here, or gone from the folder: a NAS restored from last month has lost some.
-        val tooLarge = sendPictures(folder, merged.library.filterKeys { rows[it]?.deleted == false })
+        val (tooLarge, shown) = sendPictures(folder, done.library.filterKeys { rows[it]?.deleted == false }) { rows[it]?.bundle == null }
         val toSend = rows.filter { (key, row) ->
-            !row.deleted && (row.bundle == null || row.bundle !in held) && merged.library[key] != null
+            !row.deleted && (row.bundle == null || row.bundle !in held) && done.library[key] != null && row.taken == row.hash &&
+                // No use to anybody without its picture.
+                SyncRecords.pictureIn(key, done.library.getValue(key)).let { it == null || it.name in shown }
         }.keys.sorted()
 
         if (toSend.isNotEmpty()) {
             toSend.forEach { key ->
-                val written = hash(merged.library.getValue(key))
+                val written = recordHash(done.library.getValue(key))
                 val row = rows.getValue(key)
                 // The version others know is nowhere to be had any more, so this one replaces it.
-                if (row.hash != written) rows[key] = Row(written, written, null, row.vector.bumpedBy(me), false)
+                if (row.hash != written) rows[key] = row.copy(hash = written, taken = written, local = written, bundle = null, vector = row.vector.bumpedBy(me))
             }
             var batch = linkedMapOf<String, String>()
             var keys = mutableListOf<String>()
@@ -423,7 +324,7 @@ class LibrarySync(
                 if (batch.isEmpty()) return
                 val bytes = json.encodeToString(BUNDLE, batch).encodeToByteArray()
                 val name = nameOf(bytes) + ".json"
-                if (name !in held) folder.put("$ROOT/bundles/$name", bytes)
+                folder.put("$ROOT/bundles/$name", bytes)
                 held += name
                 database.transaction {
                     keys.forEach { key -> rows[key] = rows.getValue(key).copy(bundle = name).also { save(key, it) } }
@@ -433,7 +334,7 @@ class LibrarySync(
             }
             var size = 0
             toSend.forEach { key ->
-                val text = merged.library.getValue(key)
+                val text = done.library.getValue(key)
                 batch[rows.getValue(key).hash] = text
                 keys += key
                 size += text.length
@@ -442,23 +343,32 @@ class LibrarySync(
             send()
         }
 
+        val names = rows.values.flatMap { it.vector.keys + it.used.keys + it.gone.keys }.distinct().sorted()
+        val bundles = rows.values.mapNotNull { it.bundle }.distinct().sorted()
+        val nameAt = names.withIndex().associate { it.value to it.index }
+        val bundleAt = bundles.withIndex().associate { it.value to it.index }
+        fun Vector.placed() = entries.map { nameAt.getValue(it.key) to it.value }.sortedBy { it.first }.toMap()
         val head = json.encodeToString(
             SyncHead.serializer(),
             SyncHead(
-                device = me,
+                device = me, devices = names, bundles = bundles,
                 records = rows.keys.sorted().associateWith { key ->
-                    rows.getValue(key).let { SyncEntry(it.hash, it.bundle, it.vector.toList().sortedBy { (device) -> device }.toMap(), it.deleted) }
+                    rows.getValue(key).let {
+                        SyncEntry(it.hash, it.bundle?.let(bundleAt::get), it.vector.placed(), it.used.placed(), it.gone.placed(), it.goneUsed.placed(), it.at)
+                    }
                 },
             ),
         ).encodeToByteArray()
         val name = nameOf(head) + ".json"
-        if (ownHeads.firstOrNull()?.substringAfter('-') == name) return toSend.size to tooLarge
+        // Known to have arrived, not only listed. It may have been cut short.
+        if (ownHeads.firstOrNull()?.substringAfter('-') == name && setting(HEAD_SENT) == name) return toSend.size to tooLarge
 
         folder.makeFolder("$ROOT/devices/$me")
         // Taken before it is used. A number cut off halfway is lost, never used twice.
         val number = number() + 1
         put(NUMBER, number.toString())
         folder.put("$ROOT/devices/$me/${number.toString().padStart(10, '0')}-$name", head)
+        put(HEAD_SENT, name)
         // The one before stays for a device that is reading it now.
         ownHeads.drop(1).forEach { folder.delete("$ROOT/devices/$me/$it") }
         return toSend.size to tooLarge
@@ -467,26 +377,32 @@ class LibrarySync(
     /**
      * Before the recipes that show them, and again whenever one has gone from the folder.
      *
-     * Gives back how many the server found too large. A recipe without its picture is worth
-     * having, so those do not hold up the rest.
+     * Gives back how many the server found too large, and the ones that are there. A recipe
+     * without its picture is worth having, so a missing one does not hold up the rest.
      */
-    private suspend fun sendPictures(folder: SyncFolder, library: Map<String, String>): Int {
-        val wanted = library.filterKeys { it.startsWith("${SyncRecords.RECIPE}/") }.values.flatMap { text ->
-            val recipe = json.decodeFromString(ExportRecipe.serializer(), text)
-            listOfNotNull(recipe.image, recipe.userImage)
-        }.toSet()
-        if (wanted.isEmpty()) return 0
+    private suspend fun sendPictures(
+        folder: SyncFolder, library: Map<String, String>, isNew: (key: String) -> Boolean,
+    ): Pair<Int, Set<String>> {
+        val named = library.mapNotNull { (key, text) -> SyncRecords.pictureIn(key, text)?.let { it.name to isNew(key) } }
+        val wanted = named.map { it.first }.toSet()
+        if (wanted.isEmpty()) return 0 to emptySet()
         var tooLarge = 0
-        (wanted - folder.whole("$ROOT/pictures").orEmpty()).forEach { name ->
+        // Some servers do not say how long a file is, so one that was cut short looks like any
+        // other. Until somebody has been told of a picture, it is sent again to be sure.
+        val unsent = named.filter { it.second }.map { it.first }.toSet()
+        val there = folder.list("$ROOT/pictures").orEmpty()
+            .filter { if (it.size == null) it.name !in unsent else it.size == sizeIn(it.name) }
+            .mapTo(mutableSetOf()) { it.name }
+        (wanted - there).forEach { name ->
             val bytes = pathWith(name)?.let(pictures::read) ?: return@forEach
             try {
-                if (nameOf(bytes) == name) folder.put("$ROOT/pictures/$name", bytes)
+                if (nameOf(bytes) == name) { folder.put("$ROOT/pictures/$name", bytes); there += name }
             } catch (error: SyncException) {
                 if (error.problem != SyncProblem.TOO_LARGE) throw error
                 tooLarge++
             }
         }
-        return tooLarge
+        return tooLarge to there
     }
 
     // Small things.
@@ -512,8 +428,14 @@ class LibrarySync(
 
     private fun numberOf(head: String): Int = head.substringBefore('-').toIntOrNull() ?: 0
 
-    /** Writes, and believes it only once it has been read back. */
+    /**
+     * Writes, and believes it only once it has been read back.
+     *
+     * A file that is already there whole is left alone. A listing may have missed it, and sending
+     * it again over a bad connection could cut short the only good one.
+     */
     private suspend fun SyncFolder.put(path: String, bytes: ByteArray) {
+        if (read(path)?.contentEquals(bytes) == true) return
         write(path, bytes)
         if (read(path)?.contentEquals(bytes) != true) throw SyncException(SyncProblem.DAMAGED, "did not read back")
     }
@@ -521,8 +443,6 @@ class LibrarySync(
     /** The file if it is there and is what its name says, or null. */
     private suspend fun SyncFolder.verified(path: String, name: String): ByteArray? =
         read(path)?.takeIf { nameOf(it) == name.removeSuffix(".json") }
-
-    private fun hash(text: String) = Sha256.hex(text.encodeToByteArray())
 
     private fun hashOf(path: String): String? {
         val known = sync.syncPicture(path).executeAsOneOrNull()
@@ -534,30 +454,37 @@ class LibrarySync(
         return hash
     }
 
-    private fun pathHolding(recipe: String, kind: String, hash: String): String? {
-        val found = recipes.find(RecipeId(recipe)) ?: return null
-        return (if (kind == SyncRecords.OWN) found.userImagePath else found.imagePath)
-            ?.takeIf { pictures.stamp(it) != null && hashOf(it) == hash }
+    /** The path this recipe already has the picture under. */
+    private fun pathHolding(need: PictureNeed): String? {
+        val found = recipes.find(RecipeId(need.recipe)) ?: return null
+        return (if (need.kind == SyncRecords.PHOTO) found.userImagePath else found.imagePath)
+            ?.takeIf { pictures.stamp(it) != null && hashOf(it) == need.name }
     }
 
     private fun pathWith(hash: String): String? =
         sync.picturesHolding(hash).executeAsList()
             .firstOrNull { pictures.stamp(it) != null }
 
-    private fun keep(recipe: String, kind: String, hash: String, bytes: ByteArray): String {
+    private fun keep(need: PictureNeed, bytes: ByteArray): String {
         // The name says which picture, because pictures are cached by path.
-        val name = (if (kind == SyncRecords.OWN) userImageName(recipe) else recipe) + "-" + hash.take(12)
-        return pictures.write(name, bytes).also { path ->
-            pictures.stamp(path)?.let { sync.putSyncPicture(path, it, hash) }
+        val base = if (need.kind == SyncRecords.PHOTO) userImageName(need.recipe) else need.recipe
+        return pictures.write("$base-${need.name.take(12)}", bytes).also { path ->
+            pictures.stamp(path)?.let { sync.putSyncPicture(path, it, need.name) }
         }
     }
 
     private fun rows(): Map<String, Row> = sync.syncRecords().executeAsList().associate {
-        it.key to Row(it.hash, it.local_hash, it.bundle, json.decodeFromString(VECTOR, it.vector), it.deleted == 1L)
+        it.key to Row(
+            hash = it.hash, bundle = it.bundle, vector = json.decodeFromString(VECTOR, it.vector),
+            used = json.decodeFromString(VECTOR, it.used), gone = json.decodeFromString(VECTOR, it.gone),
+            goneUsed = json.decodeFromString(VECTOR, it.gone_used), at = it.changed_at,
+            taken = it.taken_hash, local = it.local_hash,
+        )
     }
 
     private fun save(key: String, row: Row) = sync.putSyncRecord(
-        key, row.hash, row.local, row.bundle, json.encodeToString(VECTOR, row.vector), if (row.deleted) 1L else 0L,
+        key, row.hash, row.local, row.taken, row.bundle, json.encodeToString(VECTOR, row.vector),
+        json.encodeToString(VECTOR, row.used), json.encodeToString(VECTOR, row.gone), json.encodeToString(VECTOR, row.goneUsed), row.at,
     )
 
     private fun becomeNewDevice() {
@@ -570,8 +497,12 @@ class LibrarySync(
     private fun setting(name: String): String? = settings.selectSetting(name).executeAsOneOrNull()
     private fun put(name: String, value: String) { settings.putSetting(name, value) }
 
+    /** Tests name devices themselves, so that a run can be repeated. */
     @OptIn(ExperimentalUuidApi::class)
-    private fun newId(): String = Uuid.random().toHexString()
+    internal var newId: () -> String = { Uuid.random().toHexString() }
+
+    /** How many records to write before letting go of the library. Asked before each part. */
+    internal var atOnce: () -> Int = { 200 }
 
     private companion object {
         /** Two exchanges at once on one device would each undo the other's bookkeeping. */
@@ -581,6 +512,7 @@ class LibrarySync(
         const val LIBRARY = "sync_library"
         const val DEVICE_ID = "sync_device"
         const val NUMBER = "sync_number"
+        const val HEAD_SENT = "sync_head"
         const val LAST = "sync_last"
         /** In characters. Well under the 1 MB many servers stop at, accents and all. */
         const val BUNDLE_SIZE = 250_000

@@ -175,12 +175,7 @@ class MainActivity : ComponentActivity() {
         val language = java.util.Locale.getDefault().language
         val search = LibrarySearch(language = language)
 
-        Cuisson.background.launch {
-            // The duration reading changed, so every step is read again once.
-            repository.backfillStepDurations(all = true)
-            // Likewise the ingredient parse, which is new and has nothing yet.
-            repository.backfillIngredientParse(all = true)
-        }
+        Cuisson.background.launch { repository.backfill() }
 
         // Alarms do not survive a reboot, so a timer set before one would count down and
         // then say nothing. Anything still due is armed again here.
@@ -196,7 +191,7 @@ class MainActivity : ComponentActivity() {
                 val open = library.firstOrNull { it.id == openId }
                 val openedCookbook = shelf.firstOrNull { it.id == openCookbookId }
 
-                val measures by measured.collectAsStateWithLifecycle(settings.measures())
+                val measures by measured.collectAsStateWithLifecycle(remember { settings.measures() })
                 val records by cooked.collectAsStateWithLifecycle(emptyMap())
                 val allTags = remember(library) {
                     library.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
