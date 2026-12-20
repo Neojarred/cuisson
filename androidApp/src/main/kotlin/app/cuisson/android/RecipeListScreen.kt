@@ -66,6 +66,7 @@ fun RecipeListScreen(
     tags: List<String> = emptyList(),
     chosenTags: Set<String> = emptySet(),
     onToggleTag: (String) -> Unit = {},
+    readOnly: Boolean = false,
 ) {
     val matched = result?.hits.orEmpty().associate { it.recipe.id to it.matched }
     val narrowed = query.isNotBlank() || chosenTags.isNotEmpty()
@@ -142,6 +143,15 @@ fun RecipeListScreen(
                         Text(words.settings, style = MaterialTheme.typography.labelMedium)
                     }
                 }
+            }
+            if (readOnly) {
+                val writing = LocalWriting.current
+                Text(
+                    words.readOnly,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.clickable { writing {} }.padding(vertical = 8.dp),
+                )
             }
             Spacer(Modifier.height(12.dp))
 

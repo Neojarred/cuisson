@@ -52,6 +52,7 @@ fun CookbookScreen(
     onDeleteCookbook: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val writing = LocalWriting.current
     var namingChapter by remember { mutableStateOf(false) }
     var renamingCookbook by remember { mutableStateOf(false) }
     var removingCookbook by remember { mutableStateOf(false) }
@@ -81,14 +82,14 @@ fun CookbookScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (!cookbook.isUnfiled) {
                         TextButton(
-                            onClick = { renamingCookbook = true },
+                            onClick = { writing { renamingCookbook = true } },
                             contentPadding = PaddingValues(0.dp),
                         ) {
                             Text(words.rename, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                     TextButton(
-                        onClick = { namingChapter = true },
+                        onClick = { writing { namingChapter = true } },
                         contentPadding = PaddingValues(0.dp),
                     ) {
                         Text(words.newChapter, style = MaterialTheme.typography.labelLarge)
@@ -112,8 +113,8 @@ fun CookbookScreen(
                             ChapterHeading(
                                 chapter = chapter,
                                 count = held.size,
-                                onRename = { renaming = chapter },
-                                onRemove = { removing = chapter },
+                                onRename = { writing { renaming = chapter } },
+                                onRemove = { writing { removing = chapter } },
                             )
                         }
                     }
@@ -161,7 +162,7 @@ fun CookbookScreen(
                         Spacer(Modifier.height(36.dp))
                         HorizontalDivider()
                         TextButton(
-                            onClick = { removingCookbook = true },
+                            onClick = { writing { removingCookbook = true } },
                             contentPadding = PaddingValues(vertical = 10.dp),
                         ) {
                             Text(

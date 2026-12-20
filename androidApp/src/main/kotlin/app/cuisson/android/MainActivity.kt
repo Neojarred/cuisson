@@ -33,6 +33,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -58,6 +59,16 @@ class MainActivity : ComponentActivity() {
     private var openCookbookId by mutableStateOf<String?>(null)
     private var editing by mutableStateOf(false)
     private var inSettings by mutableStateOf(false)
+
+    /** Set when something was asked for that Read-Only Mode does not do. */
+    private var refused by mutableStateOf(false)
+
+    /** A change made away from the screen, if changes are allowed. */
+    private fun changing(change: suspend () -> Unit) = writing { Cuisson.background.launch { change() } }
+
+    private fun writing(change: () -> Unit) {
+        if (Cuisson.mayWrite(this)) change() else refused = true
+    }
     private var order by mutableStateOf(LibraryOrder.RECENT)
     private var chosenTags by mutableStateOf(emptySet<String>())
 
@@ -141,6 +152,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             CuissonTheme {
+              CompositionLocalProvider(LocalWriting provides ::writing) {
+                if (refused) ReadOnlyNotice { refused = false }
                 val library by recipes.collectAsStateWithLifecycle(emptyList())
                 val shelf by cookbooks.collectAsStateWithLifecycle(emptyList())
                 val lists by shoppingLists.collectAsStateWithLifecycle(emptyList())
@@ -179,7 +192,7 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         confirmButton = {
-                            TextButton(onClick = { offered = null; restore(uri, show = true) }) { Text(words.add) }
+                            TextButton(onClick = { offered = null; writing { restore(uri, show = true) } }) { Text(words.add) }
                         },
                         dismissButton = {
                             TextButton(onClick = { offered = null }) { Text(words.cancel) }
@@ -192,6 +205,7 @@ class MainActivity : ComponentActivity() {
                         measures = measures,
                         onMeasures = settings::setMeasures,
                         onTextFiles = { textFilesTo.launch("cuisson-markdown-${LocalDate.now()}.zip") },
+                        trialDaysLeft = Cuisson.trial(this).daysLeft(System.currentTimeMillis()),
                         version = appVersion(),
                         onBack = { inSettings = false },
                     )
@@ -221,29 +235,31 @@ class MainActivity : ComponentActivity() {
                         measures = measures,
                         timeline = events,
                         onDescribeCook = { entry, rating, note ->
-                            Cuisson.background.launch { repository.describeCook(entry, rating, note) }
+                            changing { repository.describeCook(entry, rating, note) }
                         },
                         onDeleteCook = { entry ->
-                            Cuisson.background.launch { repository.deleteCook(entry) }
+                            changing { repository.deleteCook(entry) }
                         },
                         onWalkBack = { change ->
-                            Cuisson.background.launch {
+                            changing {
                                 repository.walkBack(open.id, change, System.currentTimeMillis())
                             }
                         },
                         knownTags = allTags,
                         onSetTags = { tags ->
-                            Cuisson.background.launch {
+                            changing {
                                 repository.setTags(open.id, tags, System.currentTimeMillis())
                             }
                         },
                         onPickPhoto = {
-                            pickPhoto.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            writing {
+                                pickPhoto.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                         },
                         onRemovePhoto = {
-                            Cuisson.background.launch {
+                            changing {
                                 repository.setUserImage(open.id, null, System.currentTimeMillis())
                                 ImageStore(applicationContext).deleteOwn(open.id.value)
                             }
@@ -254,7 +270,7 @@ class MainActivity : ComponentActivity() {
                         cookbooks = shelf,
                         chaptersOf = { repository.chaptersOf(it.id) },
                         onFile = { chapter ->
-                            Cuisson.background.launch {
+                            changing {
                                 repository.fileRecipe(
                                     open.id,
                                     chapter.id,
@@ -265,7 +281,7 @@ class MainActivity : ComponentActivity() {
                         onCook = { factor ->
                             CookModeActivity.start(this@MainActivity, open.id, factor)
                         },
-                        onEdit = { editing = true },
+                        onEdit = { writing { editing = true } },
                         onOpenSource = { url ->
                             // No browser at all is rare but real, and must not crash.
                             runCatching {
@@ -275,14 +291,14 @@ class MainActivity : ComponentActivity() {
                         lists = lists,
                         onAddToList = { list, servings ->
                             Toast.makeText(this@MainActivity, words.addedTo(list.name), Toast.LENGTH_SHORT).show()
-                            Cuisson.background.launch {
+                            changing {
                                 shopping.addRecipe(list.id, open.id, servings, System.currentTimeMillis())
                             }
                         },
                         onNewListWith = { name, servings ->
                             Toast.makeText(this@MainActivity, words.addedTo(name), Toast.LENGTH_SHORT).show()
                             val id = UUID.randomUUID().toString()
-                            Cuisson.background.launch {
+                            changing {
                                 val now = System.currentTimeMillis()
                                 shopping.createList(id, name, now)
                                 shopping.addRecipe(id, open.id, servings, now)
@@ -304,7 +320,7 @@ class MainActivity : ComponentActivity() {
                             recipes = library.filter { it.chapterId in here },
                             onOpen = { openId = it.id },
                             onAddChapter = { name ->
-                                Cuisson.background.launch {
+                                changing {
                                     repository.addChapter(
                                         UUID.randomUUID().toString(),
                                         cookbook.id,
@@ -313,23 +329,23 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onRenameChapter = { chapter, name ->
-                                Cuisson.background.launch {
+                                changing {
                                     repository.renameChapter(chapter.id, name)
                                 }
                             },
                             onDeleteChapter = { chapter ->
-                                Cuisson.background.launch {
+                                changing {
                                     repository.deleteChapter(chapter.id, cookbook.id)
                                 }
                             },
                             onRenameCookbook = { name ->
-                                Cuisson.background.launch {
+                                changing {
                                     repository.renameCookbook(cookbook.id, name)
                                 }
                             },
                             onDeleteCookbook = {
                                 openCookbookId = null
-                                Cuisson.background.launch {
+                                changing {
                                     repository.deleteCookbook(cookbook.id)
                                 }
                             },
@@ -383,13 +399,13 @@ class MainActivity : ComponentActivity() {
                             onQueryChange = { query = it },
                             onOpenRecipe = { openId = it.id },
                             onImport = {
-                                startActivity(Intent(this, ImportActivity::class.java))
+                                writing { startActivity(Intent(this, ImportActivity::class.java)) }
                             },
                             onExport = { exportTo.launch("cuisson-${java.time.LocalDate.now()}.cuisson") },
-                            onRestore = { restoreFrom.launch(arrayOf("*/*")) },
+                            onRestore = { writing { restoreFrom.launch(arrayOf("*/*")) } },
                             onOpenCookbook = { openCookbookId = it.id },
                             onCreateCookbook = { name ->
-                                Cuisson.background.launch {
+                                changing {
                                     repository.createCookbook(
                                         UUID.randomUUID().toString(),
                                         name,
@@ -410,6 +426,7 @@ class MainActivity : ComponentActivity() {
                     }
                     }
                 }
+              }
             }
         }
     }
@@ -455,6 +472,7 @@ class MainActivity : ComponentActivity() {
                     tags = tags,
                     chosenTags = chosenTags,
                     onToggleTag = onToggleTag,
+                    readOnly = !Cuisson.mayWrite(this@MainActivity),
                 )
                 Tab.Cookbooks -> CookbooksScreen(
                     cookbooks = shelf,

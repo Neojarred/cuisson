@@ -72,7 +72,13 @@ fun ShoppingTab(
         listId?.let { shopping.observeList(it, language) } ?: flowOf(null)
     }.collectAsStateWithLifecycle(null)
 
-    fun write(block: ShoppingRepository.() -> Unit) {
+    val writing = LocalWriting.current
+    fun write(block: ShoppingRepository.() -> Unit) = writing {
+        Cuisson.background.launch { shopping.block() }
+    }
+    // Looking at a list and ticking it off is using what is already there, so Read-Only Mode
+    // allows both to somebody standing in the shop.
+    fun use(block: ShoppingRepository.() -> Unit) {
         Cuisson.background.launch { shopping.block() }
     }
     fun now() = System.currentTimeMillis()
@@ -84,7 +90,7 @@ fun ShoppingTab(
         language = language,
         onChoose = { id ->
             chosen = id
-            write { touchList(id, now()) }
+            use { touchList(id, now()) }
         },
         onCreate = { name ->
             val id = UUID.randomUUID().toString()
@@ -103,7 +109,7 @@ fun ShoppingTab(
             listId?.let { id -> write { setServings(id, recipe, servings) } }
         },
         onRemoveRecipe = { recipe -> listId?.let { id -> write { removeRecipe(id, recipe) } } },
-        onTick = { item, ticked -> listId?.let { id -> write { setTicked(id, item.key, ticked) } } },
+        onTick = { item, ticked -> listId?.let { id -> use { setTicked(id, item.key, ticked) } } },
         onAddOwn = { text ->
             listId?.let { id -> write { addOwnLine(id, UUID.randomUUID().toString(), text, now()) } }
         },
@@ -137,6 +143,7 @@ fun ShoppingScreen(
     onSameAs: (ShoppingItem, String) -> Unit,
     onMoveTo: (ShoppingItem, Aisle) -> Unit,
 ) {
+    val writing = LocalWriting.current
     var choosing by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
@@ -161,7 +168,7 @@ fun ShoppingScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = { naming = true }, shape = RoundedCornerShape(9.dp)) {
+                Button(onClick = { writing { naming = true } }, shape = RoundedCornerShape(9.dp)) {
                     Text(words.newList)
                 }
                 if (lists.any { it.archived }) {
@@ -208,12 +215,12 @@ fun ShoppingScreen(
                         onRemoveRecipe = onRemoveRecipe,
                         onTick = onTick,
                         onRemoveOwn = onRemoveOwn,
-                        onAmount = { amountFor = it },
-                        onSameAs = { sameAsFor = it },
-                        onAisle = { aisleFor = it },
-                        onRename = { renaming = true },
+                        onAmount = { item -> writing { amountFor = item } },
+                        onSameAs = { item -> writing { sameAsFor = item } },
+                        onAisle = { item -> writing { aisleFor = item } },
+                        onRename = { writing { renaming = true } },
                         onArchive = onArchive,
-                        onDelete = { deleting = view.summary },
+                        onDelete = { writing { deleting = view.summary } },
                     )
                 }
             }
@@ -236,7 +243,7 @@ fun ShoppingScreen(
                         choosing = false
                     }
                 }
-                TextButton(onClick = { naming = true }, contentPadding = PaddingValues(0.dp)) {
+                TextButton(onClick = { writing { naming = true } }, contentPadding = PaddingValues(0.dp)) {
                     Text(words.newList)
                 }
                 val archived = lists.filter { it.archived }
@@ -254,7 +261,7 @@ fun ShoppingScreen(
                                 onRevive(list.id)
                                 choosing = false
                             }) { Text(words.bringBack) }
-                            TextButton(onClick = { deleting = list }) {
+                            TextButton(onClick = { writing { deleting = list } }) {
                                 Text(words.delete, color = MaterialTheme.colorScheme.error)
                             }
                         }

@@ -1,11 +1,13 @@
 package app.cuisson.android
 
 import android.content.Context
+import app.cuisson.data.Access
 import app.cuisson.data.DatabaseDriverFactory
 import app.cuisson.data.LibraryExport
 import app.cuisson.data.RecipeRepository
 import app.cuisson.data.SettingsRepository
 import app.cuisson.data.ShoppingRepository
+import app.cuisson.data.Trial
 import app.cuisson.data.db.CuissonDatabase
 import app.cuisson.importer.ImportPipeline
 import app.cuisson.importer.RecipeFetcher
@@ -34,7 +36,10 @@ object Cuisson {
         val repository = RecipeRepository(db)
         // Here rather than in MainActivity, because a share on a fresh install reaches
         // ImportActivity first and would otherwise save a recipe with nowhere to live.
-        if (existing == null) repository.ensureUnfiled()
+        if (existing == null) {
+            repository.ensureUnfiled()
+            Trial(db, sold).begin(System.currentTimeMillis())
+        }
         return repository
     }
 
@@ -47,6 +52,17 @@ object Cuisson {
         repository(context)
         return SettingsRepository(database!!)
     }
+
+    /** Whether this is the build the shop sells. Tests turn it on. */
+    internal var sold = BuildConfig.SOLD
+
+    fun trial(context: Context): Trial {
+        repository(context)
+        return Trial(database!!, sold)
+    }
+
+    fun mayWrite(context: Context): Boolean =
+        trial(context).access(System.currentTimeMillis()) != Access.READ_ONLY
 
     fun exports(context: Context): LibraryExport {
         val recipes = repository(context)

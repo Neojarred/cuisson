@@ -73,6 +73,11 @@ fun ImportScreen(
                 body = words.refusedHelp(state.status),
                 onCancel = onCancel,
             )
+            is ImportState.ReadOnly -> Message(
+                heading = words.readOnly,
+                body = words.readOnlyHelp,
+                onCancel = onCancel,
+            )
             is ImportState.NoNetworkPermission -> Message(
                 heading = words.noNetwork,
                 body = words.noNetworkHelp,

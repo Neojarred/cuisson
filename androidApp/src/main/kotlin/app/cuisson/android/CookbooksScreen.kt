@@ -45,6 +45,7 @@ fun CookbooksScreen(
     onOpen: (Cookbook) -> Unit,
     onCreate: (String) -> Unit,
 ) {
+    val writing = LocalWriting.current
     var naming by remember { mutableStateOf(false) }
 
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -63,7 +64,7 @@ fun CookbooksScreen(
             ) {
                 Text(words.cookbooks, style = MaterialTheme.typography.displaySmall)
                 Button(
-                    onClick = { naming = true },
+                    onClick = { writing { naming = true } },
                     shape = RoundedCornerShape(9.dp),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                 ) {

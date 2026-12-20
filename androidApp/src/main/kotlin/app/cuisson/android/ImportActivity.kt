@@ -121,6 +121,10 @@ class ImportActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
+        if (!Cuisson.mayWrite(this)) {
+            state = ImportState.ReadOnly
+            return
+        }
         fileFrom(intent)?.let { return readFile(it) }
         val shared = sharedTextFrom(intent)
         state = if (shared != null) ImportState.Working(shared) else ImportState.AskingForUrl("")
@@ -406,6 +410,9 @@ sealed interface ImportState {
 
     /** Only reachable where INTERNET is revocable, which in practice means GrapheneOS. */
     data object NoNetworkPermission : ImportState
+
+    /** The Trial is over, so there is nothing to import into. */
+    data object ReadOnly : ImportState
 
     /** This address has already been saved once. */
     data class AlreadyHave(

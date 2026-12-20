@@ -39,7 +39,9 @@ class CookModeActivity : ComponentActivity() {
                         factor = factor,
                         measures = measures,
                         onFinish = { cooked ->
-                            if (cooked) {
+                            // Cooking from a saved recipe is what Read-Only Mode is for. It
+                            // only cannot add to the record.
+                            if (cooked && Cuisson.mayWrite(this)) {
                                 repository.logCook(
                                     current.id,
                                     System.currentTimeMillis(),

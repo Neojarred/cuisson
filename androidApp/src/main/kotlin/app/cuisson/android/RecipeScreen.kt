@@ -77,6 +77,7 @@ fun RecipeScreen(
     onRemovePhoto: () -> Unit = {},
     onShare: (ShareAs, Double) -> Unit = { _, _ -> },
 ) {
+    val writing = LocalWriting.current
     var sharing by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
     var describing by remember { mutableStateOf<TimelineEvent.Cooked?>(null) }
@@ -167,14 +168,14 @@ fun RecipeScreen(
                         modifier = Modifier.weight(1f),
                     ) { Text(words.cook) }
                     OutlinedButton(
-                        onClick = { adding = true },
+                        onClick = { writing { adding = true } },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier.weight(1f),
                     ) { Text(words.addToList, maxLines = 1) }
                     if (cookbooks.isNotEmpty()) {
                         OutlinedButton(
-                            onClick = { filing = true },
+                            onClick = { writing { filing = true } },
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.weight(1f),
@@ -184,7 +185,7 @@ fun RecipeScreen(
                 TagsAndPhoto(
                     tags = recipe.tags,
                     hasOwnPhoto = recipe.userImagePath != null,
-                    onTags = { tagging = true },
+                    onTags = { writing { tagging = true } },
                     onPickPhoto = onPickPhoto,
                     onRemovePhoto = onRemovePhoto,
                 )
@@ -264,7 +265,7 @@ fun RecipeScreen(
             item {
                 TimelineSection(
                     events = timeline,
-                    onCooked = { describing = it },
+                    onCooked = { writing { describing = it } },
                     onWalkBack = onWalkBack,
                 )
             }

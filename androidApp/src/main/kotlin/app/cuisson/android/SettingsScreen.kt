@@ -31,6 +31,7 @@ fun SettingsScreen(
     measures: MeasureSystem,
     onMeasures: (MeasureSystem) -> Unit,
     onTextFiles: () -> Unit,
+    trialDaysLeft: Int?,
     version: String,
     onBack: () -> Unit,
 ) {
@@ -76,6 +77,10 @@ fun SettingsScreen(
                 Text(words.saveTextFiles, style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(28.dp))
+            trialDaysLeft?.let {
+                Text(words.trialLeft(it), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+            }
             Text(
                 words.about(version),
                 style = MaterialTheme.typography.bodySmall,

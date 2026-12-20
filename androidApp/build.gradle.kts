@@ -13,11 +13,17 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
+        // -Pcuisson.sold=true makes the build for the shop, which has a Trial.
+        buildConfigField(
+            "boolean", "SOLD",
+            providers.gradleProperty("cuisson.sold").getOrElse("false"),
+        )
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     buildTypes {

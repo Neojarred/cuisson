@@ -227,6 +227,9 @@ interface Words {
     fun exported(count: Int): String
     val exportFailed: String
     val notesFromAuthor: String
+    val readOnly: String
+    val readOnlyHelp: String
+    fun trialLeft(days: Int): String
     val textFiles: String
     val textFilesHelp: String
     val saveTextFiles: String
@@ -520,6 +523,12 @@ private object English : Words {
     override fun exported(count: Int) = "Exported ${recipeCount(count)}."
     override val exportFailed = "The export file could not be written."
     override val notesFromAuthor = "Notes from the author"
+    override val readOnly = "Cuisson is read-only"
+    override val readOnlyHelp =
+        "Your seven-day trial is over. Everything you saved is still here to read, cook from and " +
+            "export. Buying Cuisson once lets you add and change things again."
+    override fun trialLeft(days: Int) =
+        if (days == 1) "Last day of your trial." else "$days days left in your trial."
     override val textFiles = "Your recipes as text"
     override val textFilesHelp =
         "One Markdown file per recipe, with its pictures, in a zip any computer opens. " +
@@ -828,6 +837,13 @@ private object French : Words {
         many(count, "recette exportée", "recettes exportées") + "."
     override val exportFailed = "Le fichier d'export n'a pas pu être écrit."
     override val notesFromAuthor = "Notes de l'auteur"
+    override val readOnly = "Cuisson est en lecture seule"
+    override val readOnlyHelp =
+        "Vos sept jours d'essai sont terminés. Tout ce que vous avez enregistré est toujours là, à " +
+            "lire, à cuisiner et à exporter. Acheter Cuisson, une seule fois, permet d'ajouter et de " +
+            "modifier à nouveau."
+    override fun trialLeft(days: Int) =
+        if (days == 1) "Dernier jour d'essai." else "Encore $days jours d'essai."
     override val textFiles = "Vos recettes en texte"
     override val textFilesHelp =
         "Un fichier Markdown par recette, avec ses photos, dans un zip que tout ordinateur ouvre. " +
