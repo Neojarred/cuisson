@@ -20,7 +20,9 @@ import app.cuisson.domain.RecipeId
 import app.cuisson.domain.toRecipe
 import app.cuisson.importer.ImportOutcome
 import app.cuisson.importer.OtherAppImport
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -41,6 +43,20 @@ class ImportActivity : ComponentActivity() {
 
     /** The file being read, kept so that turning the phone reads it again. */
     private var file: Uri? = null
+
+    private var reading: Job? = null
+    private var picture: Job? = null
+
+    /**
+     * One import at a time, and the last one asked for wins. Android can restart this screen
+     * with an old link and hand it a new one straight after. With both running, the slower
+     * one would have been shown.
+     */
+    private fun read(block: suspend CoroutineScope.() -> Unit) {
+        reading?.cancel()
+        picture?.cancel()
+        reading = lifecycleScope.launch(block = block)
+    }
 
     private val openFile = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -146,7 +162,7 @@ class ImportActivity : ComponentActivity() {
         state = ImportState.ReadingFile
         val repository = Cuisson.repository(this)
         val exports = Cuisson.exports(this)
-        lifecycleScope.launch {
+        read {
             val next = withContext(Dispatchers.IO) {
                 try {
                     val bytes = contentResolver.readWhole(uri)
@@ -220,7 +236,7 @@ class ImportActivity : ComponentActivity() {
 
     private fun start(input: String) {
         state = ImportState.Working(input)
-        lifecycleScope.launch {
+        read {
             val outcome = Cuisson.importPipeline.importUrl(input)
             Log.i(IMPORT_LOG, describeForLog(input, outcome))
             // Every outcome that produces a Review goes through reviewOf, which is
@@ -286,7 +302,8 @@ class ImportActivity : ComponentActivity() {
     private fun fetchImageForReview(url: String?) {
         imageStore.clearStaging()
         if (url == null) return
-        lifecycleScope.launch {
+        picture?.cancel()
+        picture = lifecycleScope.launch {
             val bytes = Cuisson.importPipeline.fetcher.fetchBytes(url) ?: return@launch
             val path = imageStore.writeStaging(bytes)
             (state as? ImportState.Reviewing)?.let { state = it.copy(imagePath = path) }

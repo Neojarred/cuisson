@@ -1,5 +1,6 @@
 package app.cuisson.importer
 
+import kotlin.coroutines.cancellation.CancellationException
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -37,6 +38,9 @@ class RecipeFetcher(private val client: HttpClient) {
                 // empty description. The number is then the only thing worth saying.
                 else -> FetchResult.Failed(status, response.status.description)
             }
+        } catch (cancelled: CancellationException) {
+            // Nobody is waiting for this page any more, which is not a failure to report.
+            throw cancelled
         } catch (error: Throwable) {
             // Some failures arrive with no message at all, and "import failed" with a
             // blank line underneath tells nobody anything. The exception's own name is
