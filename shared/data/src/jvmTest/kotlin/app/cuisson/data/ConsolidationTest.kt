@@ -50,6 +50,26 @@ class ConsolidationTest {
         items(*recipes, own = own).single { it.name == name }
 
     @Test
+    fun `a list in imperial buys the same thing in other words`() {
+        val recipes = listOf(
+            RecipeOnList(recipe("a", null, "500 g carrots", "200 ml milk", "100 g butter", "2 tsp salt", "3 eggs"), null),
+            RecipeOnList(recipe("b", null, "1 lb carrots", "1 cup milk"), null),
+        )
+        fun amounts(measures: app.cuisson.text.MeasureSystem) =
+            consolidate(recipes, emptyList(), measures = measures).flatMap { it.items }.associateBy { it.name }
+        val metric = amounts(app.cuisson.text.MeasureSystem.METRIC)
+        val imperial = amounts(app.cuisson.text.MeasureSystem.IMPERIAL)
+        assertEquals(
+            listOf("2 lb", "1 3/4 cups", "3 1/2 oz", "2 tsp", "3"),
+            listOf("Carrot", "Milk", "Butter", "Salt", "Egg").map { imperial.getValue(it).amount },
+        )
+        assertEquals("955 g", metric.getValue("Carrot").amount)
+        // A figure typed over one system still stands in the other.
+        assertEquals(metric.mapValues { it.value.basis }, imperial.mapValues { it.value.basis })
+        assertEquals("1 lb carrots", imperial.getValue("Carrot").contributions.last().line)
+    }
+
+    @Test
     fun `the same ingredient adds up across recipes and languages`() {
         val garlic = item(
             "Garlic",

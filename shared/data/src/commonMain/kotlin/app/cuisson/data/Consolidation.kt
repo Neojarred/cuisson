@@ -7,10 +7,11 @@ import app.cuisson.text.IngredientCatalogue
 import app.cuisson.text.Resolution
 import app.cuisson.text.SoldBy
 import app.cuisson.text.UnitKind
+import app.cuisson.text.MeasureSystem
+import app.cuisson.text.displayIngredient
 import app.cuisson.text.formatAmount
 import app.cuisson.text.parseIngredient
 import app.cuisson.text.resolveIngredient
-import app.cuisson.text.scaleIngredient
 import kotlin.math.roundToLong
 
 data class ShoppingListSummary(
@@ -116,6 +117,9 @@ private class Tally(val resolution: Resolution) {
  * converted with a number nobody measured: "2, and 400 g" of carrots. Volume and weight meet
  * only where the catalogue holds a vetted density.
  *
+ * Adding up needs one system, so a list is in metric unless [measures] is imperial. The sum
+ * itself is the same either way, which is why switching never loses a typed amount.
+ *
  * Pure, so it can be tested without a database and run again whenever anything changes.
  */
 fun consolidate(
@@ -126,6 +130,7 @@ fun consolidate(
     corrections: Map<String, String> = emptyMap(),
     aisles: Map<String, Aisle> = emptyMap(),
     language: String = "en",
+    measures: MeasureSystem = MeasureSystem.AS_WRITTEN,
 ): List<AisleGroup> {
     val tallies = linkedMapOf<String, Tally>()
 
@@ -191,14 +196,14 @@ fun consolidate(
                     recipeId = entry.recipe.id,
                     title = entry.recipe.title,
                     servings = entry.servings ?: written,
-                    line = scaleIngredient(line.text, factor),
+                    line = displayIngredient(line.text, factor, measures),
                 ),
             )
         }
     }
     own.forEach { add(it.text, 1.0, Contribution.FromYou(it.id, it.text)) }
 
-    val items = tallies.map { (key, tally) -> itemFrom(key, tally, ticks, typed, aisles, language) }
+    val items = tallies.map { (key, tally) -> itemFrom(key, tally, ticks, typed, aisles, language, measures) }
 
     return Aisle.entries.mapNotNull { aisle ->
         val here = items.filter { it.aisle == aisle }
@@ -214,6 +219,7 @@ private fun itemFrom(
     typed: Map<String, TypedAmount>,
     aisles: Map<String, Aisle>,
     language: String,
+    measures: MeasureSystem,
 ): ShoppingItem {
     val ingredient = tally.resolution.ingredient
     val density = ingredient?.gramsPerMl
@@ -242,8 +248,14 @@ private fun itemFrom(
     tally.counts.filterKeys { it.isNotEmpty() }.forEach { (unit, amount) ->
         parts += "${formatAmount(eighths(amount), french)} ${countLabel(unit, amount, french)}"
     }
-    if (tally.hasGrams) parts += grams(tally.grams, french)
-    if (tally.hasMillilitres) parts += millilitres(tally.millilitres, tally.spoonsOnly, french)
+    val imperial = measures == MeasureSystem.IMPERIAL
+    if (tally.hasGrams) {
+        parts += if (imperial) ounces(tally.grams, french) else grams(tally.grams, french)
+    }
+    if (tally.hasMillilitres) {
+        parts += if (imperial) cups(tally.millilitres, tally.spoonsOnly, french)
+        else millilitres(tally.millilitres, tally.spoonsOnly, french)
+    }
 
     val computed = when (parts.size) {
         0 -> ""
@@ -300,6 +312,18 @@ private fun grams(value: Double, french: Boolean): String = when {
     value >= 1000 -> "${decimal(value / 1000, french)} kg"
     value >= 100 -> "${(value / 5).roundToLong() * 5} g"
     else -> "${value.roundToLong().coerceAtLeast(1)} g"
+}
+
+/** Ounces up to a pound, then pounds, both in the quarters a shop's scale and label use. */
+private fun ounces(value: Double, french: Boolean): String =
+    if (value < 453) "${formatAmount(steps(value / 28.3495, 4), french)} oz"
+    else "${formatAmount(steps(value / 453.592, 4), french)} lb"
+
+private fun cups(value: Double, spoonsOnly: Boolean, french: Boolean): String {
+    if (value < 59 || (spoonsOnly && value < 120)) return millilitres(value, true, french)
+    val cups = steps(value / 236.588, 4)
+    val word = if (french) "tasse" else "cup"
+    return "${formatAmount(cups, french)} ${if (cups > 1) word + "s" else word}"
 }
 
 /**

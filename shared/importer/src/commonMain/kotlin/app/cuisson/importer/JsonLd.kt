@@ -30,7 +30,7 @@ internal fun findRecipeNode(html: String): JsonObject? {
         val parsed = runCatching { lenientJson.parseToJsonElement(text) }.getOrNull() ?: continue
         searchForRecipe(parsed)?.let { return it }
     }
-    return null
+    return microdataRecipe(document)
 }
 
 private fun searchForRecipe(element: JsonElement, depth: Int = 0): JsonObject? {

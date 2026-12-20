@@ -208,4 +208,28 @@ class StructuredExtractorTest {
             )
         )
     }
+
+    @Test
+    fun `reads a recipe written into the page tags`() {
+        val page = """
+            <div itemscope itemtype="http://schema.org/Recipe">
+              <h1 itemprop="name">Clafoutis</h1>
+              <span itemprop="author" itemscope itemtype="http://schema.org/Person"><b itemprop="name">Odile</b></span>
+              <img itemprop="image" src="/img/clafoutis.jpg">
+              <time itemprop="cookTime" datetime="PT45M">45 min</time>
+              <span itemprop="recipeYield">6 personnes</span>
+              <ul><li itemprop="ingredients">500 g de cerises</li><li itemprop="ingredients">4 oeufs</li></ul>
+              <div itemprop="recipeInstructions"><ol><li>Beurrer le moule.</li><li>Cuire 45 minutes.</li></ol></div>
+              <div itemprop="review" itemscope itemtype="http://schema.org/Review"><p itemprop="name">Superbe</p></div>
+            </div>
+        """
+        val draft = StructuredExtractor.extract(page, "https://example.com/recettes/clafoutis")!!
+        assertEquals("Clafoutis", draft.title)
+        assertEquals("Odile", draft.sourceName)
+        assertEquals("https://example.com/img/clafoutis.jpg", draft.imageUrl)
+        assertEquals(45, draft.totalMinutes)
+        assertEquals("6 personnes", draft.servingsText)
+        assertEquals(listOf("500 g de cerises", "4 oeufs"), draft.ingredientTexts)
+        assertEquals(listOf("Beurrer le moule.", "Cuire 45 minutes."), draft.steps.map { it.text })
+    }
 }

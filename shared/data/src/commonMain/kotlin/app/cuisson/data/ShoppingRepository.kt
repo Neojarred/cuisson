@@ -24,6 +24,7 @@ class ShoppingRepository(
     private val recipes: RecipeRepository,
 ) {
     private val queries = database.shoppingQueries
+    private val settings = SettingsRepository(database)
 
     fun observeLists(): Flow<List<ShoppingListSummary>> =
         queries.selectLists()
@@ -47,7 +48,7 @@ class ShoppingRepository(
 
     /**
      * One list, worked out afresh whenever anything it depends on changes: its recipes, its
-     * own lines, its ticks and typed amounts, the corrections, and the recipes themselves.
+     * own lines, its ticks and typed amounts, the corrections, the choice of measures, and the recipes themselves.
      */
     fun observeList(listId: String, language: String): Flow<ShoppingListView?> =
         merge(
@@ -59,6 +60,7 @@ class ShoppingRepository(
             queries.selectAliases().asFlow().map { },
             queries.selectAisles().asFlow().map { },
             database.recipeQueries.selectAllRecipes().asFlow().map { },
+            settings.observeMeasures().map { },
         )
             .conflate()
             .map { view(listId, language) }
@@ -79,6 +81,7 @@ class ShoppingRepository(
             corrections = corrections(),
             aisles = aisleCorrections(),
             language = language,
+            measures = settings.measures(),
         )
         return ShoppingListView(
             summary = summaryOf(row, onList.size),

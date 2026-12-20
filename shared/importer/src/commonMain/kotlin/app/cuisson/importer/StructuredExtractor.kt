@@ -65,7 +65,7 @@ object StructuredExtractor {
             rawTitle = rawTitle,
             sourceUrl = sourceUrl,
             sourceName = recipe["author"].firstString()?.let(::cleanText),
-            imageUrl = recipe["image"].bestImageUrl(),
+            imageUrl = whole(recipe["image"].bestImageUrl(), sourceUrl),
             servingsText = servings,
             prepMinutes = prep,
             cookMinutes = cook,
@@ -160,6 +160,14 @@ object StructuredExtractor {
     private fun referencesNotes(text: String): Boolean =
         Regex("""\b(note\s*\d+|notes?\s+below|video\s+above|see\s+notes?)\b""", RegexOption.IGNORE_CASE)
             .containsMatchIn(text)
+
+    /** A picture's address is often written without the site's name in front of it. */
+    private fun whole(address: String?, page: String?): String? = when {
+        address == null || address.startsWith("http") -> address
+        address.startsWith("//") -> "https:$address"
+        address.startsWith("/") -> Regex("https?://[^/]+").find(page.orEmpty())?.let { it.value + address }
+        else -> null
+    }
 
     private fun hostOf(url: String?): String? =
         url?.let { Regex("""https?://([^/]+)""").find(it)?.groupValues?.get(1) }
