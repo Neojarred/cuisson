@@ -28,6 +28,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+                A recipe another Cuisson sent. Android has no idea what .cuisson is and calls
+                it octet-stream, so this is offered for other unknown files too, and Cuisson
+                says plainly when one is not an Export File.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/octet-stream" />
+            </intent-filter>
         </activity>
 
         <!--
@@ -50,6 +60,17 @@
             android:name=".CookModeActivity"
             android:exported="false"
             android:label="@string/app_name" />
+
+        <!-- Lends one file at a time to the app a recipe is being shared with. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
 
         <!-- Where a timer reaching zero lands, with Cuisson closed. -->
         <receiver

@@ -32,4 +32,49 @@ class HandOffTest : ScreenTest() {
         assertEquals("application/octet-stream", sent.type)
         assertTrue(sent.getStringExtra(Intent.EXTRA_TITLE)!!.endsWith(".cuisson"))
     }
+
+    /** What the app being shared with is handed, inside Android's own chooser. */
+    @Suppress("DEPRECATION")
+    private fun shared(): Intent {
+        until("something shared") {
+            shadowOf(RuntimeEnvironment.getApplication()).peekNextStartedActivity() != null
+        }
+        return shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+            .getParcelableExtra(Intent.EXTRA_INTENT)!!
+    }
+
+    @Test
+    fun `a recipe is shared as the words on the screen`() {
+        save("a", "Onion soup", url = "https://www.example.com/soup", notes = "mine alone")
+        open()
+        tap("Onion soup")
+        repeat(4) { tap("+") }
+        tap("Share")
+        tap("As text")
+        val text = shared().getStringExtra(Intent.EXTRA_TEXT)!!
+        assertTrue(text, "- 4 onions" in text && "https://www.example.com/soup" in text)
+        assertTrue("mine alone" !in text)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `a recipe is sent as a file another Cuisson opens`() {
+        save("a", "Onion / soup")
+        val screen = open()
+        tap("Onion / soup")
+        tap("Share")
+        tap("For another Cuisson")
+        val uri = shared().getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)!!
+        assertEquals("Onion soup.cuisson", uri.lastPathSegment)
+        val bytes = context.contentResolver.openInputStream(uri)!!.readBytes()
+        screen.close()
+
+        Cuisson.forget()
+        context.deleteDatabase("cuisson.db")
+        shadowOf(context.contentResolver).registerInputStream(uri, bytes.inputStream())
+        open(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(uri))
+        see("Add these recipes?")
+        tap("Add")
+        see("2 onions")
+    }
 }

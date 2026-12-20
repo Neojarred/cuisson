@@ -28,7 +28,8 @@ class CookModeActivity : ComponentActivity() {
         val id = intent?.getStringExtra(EXTRA_RECIPE)?.let(::RecipeId) ?: run { finish(); return }
         val factor = intent?.getDoubleExtra(EXTRA_SCALE, 1.0) ?: 1.0
         val repository = Cuisson.repository(this)
-        recipe = repository.all().firstOrNull { it.id == id } ?: run { finish(); return }
+        val measures = Cuisson.settings(this).measures()
+        recipe = repository.find(id) ?: run { finish(); return }
 
         setContent {
             CuissonTheme {
@@ -36,6 +37,7 @@ class CookModeActivity : ComponentActivity() {
                     CookModeScreen(
                         recipe = current,
                         factor = factor,
+                        measures = measures,
                         onFinish = { cooked ->
                             if (cooked) {
                                 repository.logCook(

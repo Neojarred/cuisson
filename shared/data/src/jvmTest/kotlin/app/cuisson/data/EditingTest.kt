@@ -178,8 +178,8 @@ class EditingTest {
         assertEquals(emptyList(), repo.stepsFor(RecipeId("r")))
         assertEquals(emptyList(), repo.notesFor(RecipeId("r")))
         assertEquals(0, repo.cookCount(RecipeId("r")))
-        assertEquals(emptyList(), repo.search("rendang"))
-        assertEquals(emptyList(), repo.search("stew"))
+        assertEquals(emptyList(), LibrarySearch().also { it.read(repo.all()) }.search("rendang").hits.map { it.recipe.id })
+        assertEquals(emptyList(), LibrarySearch().also { it.read(repo.all()) }.search("stew").hits.map { it.recipe.id })
     }
 
     /**

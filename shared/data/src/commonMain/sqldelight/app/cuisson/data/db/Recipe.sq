@@ -26,7 +26,9 @@ CREATE TABLE recipe (
     extraction_conf     REAL    NOT NULL DEFAULT 0.0,
     needs_review        INTEGER NOT NULL DEFAULT 0,
     created_at          INTEGER NOT NULL,
-    updated_at          INTEGER NOT NULL
+    updated_at          INTEGER NOT NULL,
+    -- The user's own photograph of it. Theirs, so it may go where a Source Image may not.
+    user_image_path     TEXT
 );
 
 -- A second import of an address we already hold should offer the recipe we have rather
@@ -87,11 +89,17 @@ INSERT OR REPLACE INTO recipe(
     id, title, title_raw, source_kind, source_url, source_name,
     servings_count, servings_unit, prep_minutes, cook_minutes, total_minutes,
     notes, image_path, chapter_id, language, extraction_tier, extraction_conf,
-    needs_review, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    needs_review, created_at, updated_at, user_image_path
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 setImagePath:
 UPDATE recipe SET image_path = ? WHERE id = ?;
+
+setUserImagePath:
+UPDATE recipe SET user_image_path = ?, updated_at = ? WHERE id = ?;
+
+touchRecipe:
+UPDATE recipe SET updated_at = ? WHERE id = ?;
 
 insertIngredientLine:
 INSERT OR REPLACE INTO ingredient_line(
@@ -128,6 +136,20 @@ SELECT * FROM recipe ORDER BY updated_at DESC;
 
 selectRecipeById:
 SELECT * FROM recipe WHERE id = ?;
+
+-- Whole tables at once for the library. One query per recipe per table is four hundred
+-- queries for a hundred recipes, every time anything changes.
+selectEveryIngredient:
+SELECT * FROM ingredient_line ORDER BY recipe_id, position;
+
+selectEveryStep:
+SELECT * FROM step ORDER BY recipe_id, position;
+
+selectEveryNote:
+SELECT * FROM source_note ORDER BY recipe_id, position;
+
+selectEveryTag:
+SELECT * FROM recipe_tag ORDER BY recipe_id, tag;
 
 selectIngredientsForRecipe:
 SELECT * FROM ingredient_line WHERE recipe_id = ? ORDER BY position;
@@ -179,6 +201,57 @@ INSERT INTO cook_entry(id, recipe_id, cooked_at, rating, note) VALUES (?, ?, ?, 
 
 cookEntriesFor:
 SELECT * FROM cook_entry WHERE recipe_id = ? ORDER BY cooked_at DESC;
+
+updateCookEntry:
+UPDATE cook_entry SET rating = ?, note = ? WHERE id = ?;
+
+deleteCookEntry:
+DELETE FROM cook_entry WHERE id = ?;
+
+cookRecords:
+SELECT recipe_id, count(*) AS times, max(cooked_at) AS last_cooked
+FROM cook_entry GROUP BY recipe_id;
+
+-- Tags. One exists for as long as a recipe carries it. See 8.sqm.
+CREATE TABLE recipe_tag (
+    recipe_id           TEXT    NOT NULL,
+    tag                 TEXT    NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (recipe_id, tag)
+);
+
+selectTagsOf:
+SELECT tag FROM recipe_tag WHERE recipe_id = ? ORDER BY tag;
+
+insertTag:
+INSERT OR IGNORE INTO recipe_tag(recipe_id, tag) VALUES (?, ?);
+
+deleteTagsOf:
+DELETE FROM recipe_tag WHERE recipe_id = ?;
+
+-- The Timeline's changes, each holding the recipe as it was before. See 8.sqm.
+CREATE TABLE recipe_change (
+    id                  TEXT    NOT NULL PRIMARY KEY,
+    recipe_id           TEXT    NOT NULL,
+    changed_at          INTEGER NOT NULL,
+    snapshot            TEXT    NOT NULL
+);
+
+CREATE INDEX recipe_change_recipe ON recipe_change(recipe_id, changed_at);
+
+insertChange:
+INSERT OR IGNORE INTO recipe_change(id, recipe_id, changed_at, snapshot) VALUES (?, ?, ?, ?);
+
+changesOf:
+SELECT * FROM recipe_change WHERE recipe_id = ? ORDER BY changed_at DESC, rowid DESC;
+
+selectChange:
+SELECT * FROM recipe_change WHERE id = ?;
+
+selectAllChanges:
+SELECT * FROM recipe_change ORDER BY changed_at, rowid;
+
+deleteChangesOf:
+DELETE FROM recipe_change WHERE recipe_id = ?;
 
 -- Cookbooks and Chapters. See 4.sqm for why every cookbook has a default chapter.
 CREATE TABLE cookbook (
@@ -237,30 +310,6 @@ UPDATE recipe SET chapter_id = ?, updated_at = ? WHERE id = ?;
 
 defaultChapterOf:
 SELECT id FROM chapter WHERE cookbook_id = ? ORDER BY position LIMIT 1;
-
--- Search. FTS4, not FTS5: Android's SQLite has no fts5 module. Diacritics are folded by
--- unicode61, so "creme" finds "crème". See 3.sqm.
-CREATE VIRTUAL TABLE recipe_search USING fts4(
-    title,
-    ingredients,
-    notes,
-    recipe_id,
-    notindexed=recipe_id,
-    tokenize=unicode61
-);
-
-insertSearchRow:
-INSERT INTO recipe_search(title, ingredients, notes, recipe_id) VALUES (?, ?, ?, ?);
-
-deleteSearchRow:
-DELETE FROM recipe_search WHERE recipe_id = ?;
-
-countSearchRows:
-SELECT count(*) FROM recipe_search;
-
--- No ORDER BY rank: that is an FTS5 column and this is FTS4.
-searchRecipes:
-SELECT recipe_id FROM recipe_search WHERE recipe_search MATCH ?;
 
 insertSourceNote:
 INSERT OR REPLACE INTO source_note(id, recipe_id, position, label, text)

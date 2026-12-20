@@ -4,6 +4,7 @@ import android.content.Context
 import app.cuisson.data.DatabaseDriverFactory
 import app.cuisson.data.LibraryExport
 import app.cuisson.data.RecipeRepository
+import app.cuisson.data.SettingsRepository
 import app.cuisson.data.ShoppingRepository
 import app.cuisson.data.db.CuissonDatabase
 import app.cuisson.importer.ImportPipeline
@@ -40,6 +41,11 @@ object Cuisson {
     /** Tests run many libraries in one process, and each has to start from its own. */
     internal fun forget() {
         database = null
+    }
+
+    fun settings(context: Context): SettingsRepository {
+        repository(context)
+        return SettingsRepository(database!!)
     }
 
     fun exports(context: Context): LibraryExport {

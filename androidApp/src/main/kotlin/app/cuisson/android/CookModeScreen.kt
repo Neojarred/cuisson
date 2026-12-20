@@ -51,7 +51,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cuisson.domain.Recipe
-import app.cuisson.text.scaleIngredient
+import app.cuisson.text.MeasureSystem
+import app.cuisson.text.convertStep
+import app.cuisson.text.displayIngredient
 import kotlinx.coroutines.delay
 
 private val TICKED = listSaver<SnapshotStateMap<String, Boolean>, String>(
@@ -64,6 +66,7 @@ private val TICKED = listSaver<SnapshotStateMap<String, Boolean>, String>(
 fun CookModeScreen(
     recipe: Recipe,
     factor: Double = 1.0,
+    measures: MeasureSystem = MeasureSystem.METRIC,
     onFinish: (cooked: Boolean) -> Unit,
 ) {
     // Held awake only while this screen is open. A recipe you are reading on the sofa has
@@ -97,7 +100,7 @@ fun CookModeScreen(
                     Text("Close", style = MaterialTheme.typography.labelLarge)
                 }
                 Text(
-                    text = "STEP ${cards.getOrNull(pager.currentPage)?.stepNumber ?: 1}" +
+                    text = if (cards.isEmpty()) "NO STEPS" else "STEP ${cards.getOrNull(pager.currentPage)?.stepNumber ?: 1}" +
                         " OF ${recipe.steps.size}",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -128,6 +131,7 @@ fun CookModeScreen(
                 val card = cards[page]
                 CookCardView(
                     card = card,
+                    measures = measures,
                     label = "${recipe.title}, step ${card.stepNumber}",
                     running = mine.firstOrNull { it.id == card.timerId },
                 )
@@ -139,7 +143,8 @@ fun CookModeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Dots(cards.size, pager.currentPage, Modifier.weight(1f))
-                if (pager.currentPage == cards.lastIndex) {
+                // A recipe can have no method at all, and has still been cooked.
+                if (pager.currentPage >= cards.lastIndex) {
                     Button(
                         onClick = { onFinish(true) },
                         shape = RoundedCornerShape(10.dp),
@@ -177,7 +182,7 @@ fun CookModeScreen(
                     }
                     Text(
                         // The same scale the recipe was being read at a moment ago.
-                        text = scaleIngredient(line.text, factor),
+                        text = displayIngredient(line.text, factor, measures),
                         style = MaterialTheme.typography.bodyLarge,
                         textDecoration = if (done) TextDecoration.LineThrough else null,
                         color = if (done) MaterialTheme.colorScheme.onSurfaceVariant
@@ -242,7 +247,7 @@ private fun RunningStrip(timers: List<KitchenTimer.Running>, onOpen: (String) ->
 }
 
 @Composable
-private fun CookCardView(card: CookCard, label: String, running: KitchenTimer.Running?) {
+private fun CookCardView(card: CookCard, measures: MeasureSystem, label: String, running: KitchenTimer.Running?) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -259,7 +264,7 @@ private fun CookCardView(card: CookCard, label: String, running: KitchenTimer.Ru
             Spacer(Modifier.height(10.dp))
         }
         Text(
-            text = card.text,
+            text = convertStep(card.text, measures),
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 23.sp, lineHeight = 34.sp),
         )
         card.durationSeconds?.let { seconds ->

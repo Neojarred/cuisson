@@ -31,7 +31,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.cuisson.data.LibraryOrder
+import app.cuisson.data.SearchMeaning
+import app.cuisson.data.SearchResult
 import app.cuisson.domain.Recipe
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 
 @Composable
 fun RecipeListScreen(
@@ -46,7 +59,17 @@ fun RecipeListScreen(
     importLabel: String = "Import",
     onExport: (() -> Unit)? = null,
     onRestore: (() -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
+    result: SearchResult? = null,
+    order: LibraryOrder = LibraryOrder.RECENT,
+    onOrder: (LibraryOrder) -> Unit = {},
+    tags: List<String> = emptyList(),
+    chosenTags: Set<String> = emptySet(),
+    onToggleTag: (String) -> Unit = {},
 ) {
+    val matched = result?.hits.orEmpty().associate { it.recipe.id to it.matched }
+    val narrowed = query.isNotBlank() || chosenTags.isNotEmpty()
+
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -77,13 +100,24 @@ fun RecipeListScreen(
             if (showSearch) {
                 Spacer(Modifier.height(14.dp))
                 SearchField(query, onQueryChange)
+                if (total > 1) {
+                    OrderAndTags(order, onOrder, tags, chosenTags, onToggleTag, searching = query.isNotBlank())
+                }
+                result?.meaning?.let { meaningOf(it) }?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = when {
                         total == 0 -> ""
-                        query.isNotBlank() -> "${recipes.size} of $total"
+                        narrowed -> "${recipes.size} of $total"
                         else -> "$total saved"
                     },
                     style = MaterialTheme.typography.labelMedium,
@@ -103,10 +137,15 @@ fun RecipeListScreen(
                         Text("Restore", style = MaterialTheme.typography.labelMedium)
                     }
                 }
+                onSettings?.let {
+                    TextButton(onClick = it) {
+                        Text("Settings", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
             Spacer(Modifier.height(12.dp))
 
-            if (recipes.isEmpty() && query.isNotBlank()) {
+            if (recipes.isEmpty() && narrowed) {
                 Text(
                     text = "Nothing matches that.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -117,7 +156,7 @@ fun RecipeListScreen(
             } else {
                 LazyColumn {
                     items(recipes) { recipe ->
-                        RecipeRow(recipe, onClick = { onOpen(recipe) })
+                        RecipeRow(recipe, uses(matched[recipe.id], result), onClick = { onOpen(recipe) })
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
@@ -136,7 +175,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         value = query,
         onValueChange = onQueryChange,
         placeholder = {
-            Text("Search recipes and ingredients", style = MaterialTheme.typography.bodyMedium)
+            Text("Search recipes and ingredients", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         },
         singleLine = true,
         shape = RoundedCornerShape(14.dp),
@@ -149,6 +188,62 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         },
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/** The order the library is in, and the tags to narrow it by. One row that scrolls. */
+@Composable
+private fun OrderAndTags(
+    order: LibraryOrder,
+    onOrder: (LibraryOrder) -> Unit,
+    tags: List<String>,
+    chosen: Set<String>,
+    onToggle: (String) -> Unit,
+    searching: Boolean,
+) {
+    var choosing by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // A search has its own order, best match first.
+        if (!searching) {
+            Box {
+                AssistChip(onClick = { choosing = true }, label = { Text(nameOf(order)) })
+                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                    LibraryOrder.entries.forEach { entry ->
+                        DropdownMenuItem(
+                            text = { Text(nameOf(entry)) },
+                            onClick = { choosing = false; onOrder(entry) },
+                        )
+                    }
+                }
+            }
+        }
+        tags.forEach { tag ->
+            FilterChip(selected = tag in chosen, onClick = { onToggle(tag) }, label = { Text(tag) })
+        }
+    }
+}
+
+private fun nameOf(order: LibraryOrder): String = when (order) {
+    LibraryOrder.RECENT -> "Newest first"
+    LibraryOrder.TITLE -> "A to Z"
+    LibraryOrder.QUICKEST -> "Quickest first"
+    LibraryOrder.LAST_COOKED -> "Last cooked"
+}
+
+/** Says back what a search was taken to mean, whenever it meant more than its words. */
+private fun meaningOf(meaning: SearchMeaning): String? = listOfNotNull(
+    meaning.have.takeIf { it.isNotEmpty() }?.let { "Using the most of ${it.joinToString(", ")}" },
+    meaning.maxMinutes?.let { "$it min or less" },
+    "Never cooked".takeIf { meaning.neverCooked },
+    meaning.without.takeIf { it.isNotEmpty() }?.let { "Without ${it.joinToString(", ")}" },
+).joinToString(" · ").takeIf { it.isNotEmpty() }
+
+private fun uses(matched: Int?, result: SearchResult?): String? {
+    val asked = result?.meaning?.have?.size ?: return null
+    return matched?.let { "Uses $it of $asked" }
 }
 
 @Composable
@@ -166,7 +261,7 @@ private fun EmptyLibrary() {
 }
 
 @Composable
-private fun RecipeRow(recipe: Recipe, onClick: () -> Unit) {
+private fun RecipeRow(recipe: Recipe, uses: String?, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -184,7 +279,7 @@ private fun RecipeRow(recipe: Recipe, onClick: () -> Unit) {
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = summaryOf(recipe),
+                    text = uses ?: summaryOf(recipe),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -201,8 +296,9 @@ private fun RecipeRow(recipe: Recipe, onClick: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         // A wall of text is what the apps he rejected look like. The picture is the
         // fastest way to recognise a recipe you have cooked before.
-        if (recipe.imagePath != null) {
-            LocalImage(recipe.imagePath!!, modifier = Modifier.size(64.dp))
+        val cover = recipe.coverPath
+        if (cover != null) {
+            LocalImage(cover, modifier = Modifier.size(64.dp))
         } else {
             Box(
                 modifier = Modifier

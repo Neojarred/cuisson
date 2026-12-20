@@ -1,0 +1,11 @@
+-- Choices about this app on this device. Not part of the library and not in an Export File.
+CREATE TABLE setting (
+    name                TEXT    NOT NULL PRIMARY KEY,
+    value               TEXT    NOT NULL
+);
+
+selectSetting:
+SELECT value FROM setting WHERE name = ?;
+
+putSetting:
+INSERT OR REPLACE INTO setting(name, value) VALUES (?, ?);

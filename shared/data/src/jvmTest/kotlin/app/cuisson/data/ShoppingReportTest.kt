@@ -1,8 +1,5 @@
 package app.cuisson.data
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
-import app.cuisson.data.db.CuissonDatabase
-import java.io.File
 import kotlin.test.Test
 
 /**
@@ -19,13 +16,11 @@ class ShoppingReportTest {
 
     @Test
     fun `report a shopping list made from a whole real library`() {
-        val file = File("../../corpus/library.db")
-        if (!file.exists()) {
+        val recipes = realLibrary()?.let { RecipeRepository(it).all() }
+        if (recipes == null) {
             println("no library database, skipping")
             return
         }
-        val driver = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}")
-        val recipes = RecipeRepository(CuissonDatabase(driver)).all()
 
         listOf("en", "fr").forEach { language ->
             val groups = consolidate(
@@ -55,6 +50,5 @@ class ShoppingReportTest {
                 println("  ${item.name}: \"${item.amount}\"")
                 item.contributions.forEach { println("      ${it.line}") }
             }
-        driver.close()
     }
 }

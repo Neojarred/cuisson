@@ -166,6 +166,41 @@ class MigrationTest {
         assertEquals(1, shopping.selectAliases().executeAsList().size)
     }
 
+    /** Version 9: tags, the Timeline, a photograph of one's own, settings. */
+    @Test
+    fun `a version 1 recipe can be tagged, changed, walked back and photographed`() {
+        val driver = driver()
+        version1.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach {
+            driver.execute(null, "$it;", 0)
+        }
+        driver.execute(
+            null,
+            """
+            INSERT INTO recipe (id, title, source_kind, extraction_tier, created_at, updated_at)
+            VALUES ('r', 'Daube', 'WEB', 'STRUCTURED', 1, 1);
+            """.trimIndent(),
+            0,
+        )
+        CuissonDatabase.Schema.migrate(driver, 1L, CuissonDatabase.Schema.version)
+
+        val database = CuissonDatabase(driver)
+        val repository = RecipeRepository(database).also { it.ensureUnfiled() }
+        val id = app.cuisson.domain.RecipeId("r")
+        repository.setTags(id, listOf("Winter", "winter", " "), 2)
+        repository.setUserImage(id, "mine.jpg", 3)
+        assertEquals(listOf("Winter"), repository.find(id)!!.tags)
+        assertEquals("mine.jpg", repository.find(id)!!.coverPath)
+        repository.replace(repository.find(id)!!.copy(title = "Daube de ma mère"))
+        val change = repository.timeline(id).filterIsInstance<TimelineEvent.Changed>().single()
+        repository.walkBack(id, change.id, 4)
+        assertEquals("Daube", repository.find(id)!!.title)
+        assertEquals(listOf("Winter"), repository.find(id)!!.tags)
+        val settings = SettingsRepository(database)
+        assertEquals(app.cuisson.text.MeasureSystem.METRIC, settings.measures())
+        settings.setMeasures(app.cuisson.text.MeasureSystem.IMPERIAL)
+        assertEquals(app.cuisson.text.MeasureSystem.IMPERIAL, settings.measures())
+    }
+
     @Test
     fun `a fresh database is created at the current version and is queryable`() {
         val driver = driver()

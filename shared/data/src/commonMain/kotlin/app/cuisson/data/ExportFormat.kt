@@ -37,6 +37,7 @@ data class ExportLibrary(
     val shoppingLists: List<ExportShoppingList>,
     val corrections: List<ExportCorrection>,
     val aisleCorrections: List<ExportAisle>,
+    val changes: List<ExportChange> = emptyList(),
 )
 
 @Serializable
@@ -64,7 +65,19 @@ data class ExportRecipe(
     val updatedAt: Long,
     val ingredients: List<ExportLine>,
     val steps: List<ExportStep>,
-    val sourceNotes: List<ExportSourceNote>,
+    val sourceNotes: List<ExportSourceNote> = emptyList(),
+    val tags: List<String> = emptyList(),
+    /** The entry holding the user's own photograph, under media/. */
+    val userImage: String? = null,
+)
+
+/** One change on a recipe's Timeline, with the recipe as it was before it. */
+@Serializable
+data class ExportChange(
+    val id: String,
+    val recipeId: String,
+    val changedAt: Long,
+    val before: ExportRecipe,
 )
 
 /** A line as published, and the user's own wording of it where they changed it. */

@@ -1,7 +1,7 @@
 # The Export File format
 
 An Export File, with the extension `.cuisson`, is a whole Cuisson library in one file: every recipe and its picture,
-cookbooks and chapters, the record of what was cooked, shopping lists, and the corrections
+cookbooks and chapters, the record of what was cooked and changed, shopping lists, and the corrections
 made to how ingredients are recognised. It is an ordinary zip file with nothing
 compressed, so any unzip tool opens it, and the text inside is JSON.
 
@@ -33,8 +33,8 @@ Times are milliseconds since the start of 1970, UTC. Durations are minutes.
 
 ## recipes.json
 
-The top level holds `recipes`, `cookbooks`, `cookEntries`, `shoppingLists`, `corrections`
-and `aisleCorrections`.
+The top level holds `recipes`, `cookbooks`, `cookEntries`, `changes`, `shoppingLists`,
+`corrections` and `aisleCorrections`.
 
 ### recipes
 
@@ -56,6 +56,8 @@ and `aisleCorrections`.
 | `ingredients` | Lines, in order. |
 | `steps` | Steps, in order. |
 | `sourceNotes` | The publisher's own notes, with the label they gave each one. |
+| `tags` | The user's tags on the recipe. |
+| `userImage` | The entry under `media/` holding a photograph the user took. `image` is the publisher's. |
 
 An ingredient line has `rawText`, which is the line exactly as its publisher wrote it,
 and `amendment`, which is present only when the user rewrote the line. Both are always
@@ -75,6 +77,12 @@ chapter. The cookbook with the id `unfiled` is where recipes live until they are
 
 One per time a recipe was cooked: `recipeId`, `cookedAt`, and an optional `rating` and
 `note`.
+
+### changes
+
+One per time a recipe was edited: `id`, `recipeId`, `changedAt`, and `before`, which is the
+whole recipe as it stood until then, in the same form as an entry in `recipes`. `before`
+carries no pictures. This is what lets an edit be taken back after a restore.
 
 ### shoppingLists
 
@@ -110,11 +118,18 @@ Restoring adds to what is already on the phone. It never deletes anything.
 - A recipe on both, unchanged since, is left alone.
 - A recipe on both, with different changes, keeps the more recently changed version in
   its place. The other version is kept beside it, with "(copy)" after its title.
-- Cookbooks, chapters, cooking records, shopping lists and corrections are added where
+- Cookbooks, chapters, cooking records, changes, shopping lists and corrections are added where
   they are missing. Anything the phone already has stays as it is.
 
 A file that is damaged, or is not a Cuisson Export File, is refused, and nothing in it is
 restored.
+
+## A file with one recipe in it
+
+Sharing a recipe with somebody else's Cuisson makes the same kind of file holding that recipe
+and nothing more. It leaves out the publisher's picture and notes, which are not the user's to
+pass on, and the user's own note, tags and cooking record, which are theirs alone. Opening it
+follows the rules above.
 
 ## Versions
 

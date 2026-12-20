@@ -41,7 +41,10 @@ import app.cuisson.domain.Cookbook
 import app.cuisson.domain.Recipe
 import app.cuisson.domain.referencedNoteLabels
 import app.cuisson.domain.Step
-import app.cuisson.text.scaleIngredient
+import app.cuisson.data.TimelineEvent
+import app.cuisson.text.MeasureSystem
+import app.cuisson.text.convertStep
+import app.cuisson.text.displayIngredient
 
 /**
  * Ingredient lines are rendered from [IngredientLine.text], never rebuilt from the
@@ -63,7 +66,20 @@ fun RecipeScreen(
     lists: List<ShoppingListSummary> = emptyList(),
     onAddToList: (ShoppingListSummary, Double?) -> Unit = { _, _ -> },
     onNewListWith: (String, Double?) -> Unit = { _, _ -> },
+    measures: MeasureSystem = MeasureSystem.METRIC,
+    timeline: List<TimelineEvent> = emptyList(),
+    onDescribeCook: (String, Int?, String?) -> Unit = { _, _, _ -> },
+    onDeleteCook: (String) -> Unit = {},
+    onWalkBack: (String) -> Unit = {},
+    knownTags: List<String> = emptyList(),
+    onSetTags: (List<String>) -> Unit = {},
+    onPickPhoto: () -> Unit = {},
+    onRemovePhoto: () -> Unit = {},
+    onShare: (ShareAs, Double) -> Unit = { _, _ -> },
 ) {
+    var sharing by remember { mutableStateOf(false) }
+    var tagging by remember { mutableStateOf(false) }
+    var describing by remember { mutableStateOf<TimelineEvent.Cooked?>(null) }
     var filing by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     // The Serving Scale is never stored on the Recipe, which always holds the servings it
@@ -91,12 +107,17 @@ fun RecipeScreen(
                     TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
                         Text("Back", style = MaterialTheme.typography.labelLarge)
                     }
-                    TextButton(onClick = onEdit, contentPadding = PaddingValues(0.dp)) {
-                        Text("Edit", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        TextButton(onClick = { sharing = true }, contentPadding = PaddingValues(0.dp)) {
+                            Text("Share", style = MaterialTheme.typography.labelLarge)
+                        }
+                        TextButton(onClick = onEdit, contentPadding = PaddingValues(0.dp)) {
+                            Text("Edit", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                recipe.imagePath?.let {
+                recipe.coverPath?.let {
                     LocalImage(it)
                     Spacer(Modifier.height(12.dp))
                 }
@@ -160,6 +181,13 @@ fun RecipeScreen(
                         ) { Text("File in", maxLines = 1) }
                     }
                 }
+                TagsAndPhoto(
+                    tags = recipe.tags,
+                    hasOwnPhoto = recipe.userImagePath != null,
+                    onTags = { tagging = true },
+                    onPickPhoto = onPickPhoto,
+                    onRemovePhoto = onRemovePhoto,
+                )
                 // Before the ingredients, because "use half the sugar" is only useful to
                 // someone who has not weighed the sugar yet.
                 recipe.notes?.takeIf { it.isNotBlank() }?.let { note ->
@@ -183,7 +211,7 @@ fun RecipeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                 }
-                IngredientRow(line, factor)
+                IngredientRow(line, factor, measures)
             }
 
             item {
@@ -192,7 +220,7 @@ fun RecipeScreen(
             }
 
             itemsIndexed(recipe.steps) { index, step ->
-                StepRow(index + 1, step, captured = capturedNoteLabels)
+                StepRow(index + 1, step, captured = capturedNoteLabels, measures = measures)
             }
 
             if (recipe.sourceNotes.isNotEmpty()) {
@@ -233,6 +261,14 @@ fun RecipeScreen(
                 }
             }
 
+            item {
+                TimelineSection(
+                    events = timeline,
+                    onCooked = { describing = it },
+                    onWalkBack = onWalkBack,
+                )
+            }
+
             item { Spacer(Modifier.height(48.dp)) }
         }
     }
@@ -251,6 +287,31 @@ fun RecipeScreen(
                 onNewListWith(name, servingsShown)
             },
             onDismiss = { adding = false },
+        )
+    }
+
+    if (sharing) {
+        ShareDialog(
+            onPick = { sharing = false; onShare(it, factor) },
+            onDismiss = { sharing = false },
+        )
+    }
+
+    if (tagging) {
+        TagsDialog(
+            current = recipe.tags,
+            known = knownTags,
+            onSave = { tagging = false; onSetTags(it) },
+            onDismiss = { tagging = false },
+        )
+    }
+
+    describing?.let { entry ->
+        CookEntryDialog(
+            entry = entry,
+            onSave = { rating, note -> describing = null; onDescribeCook(entry.id, rating, note) },
+            onDelete = { describing = null; onDeleteCook(entry.id) },
+            onDismiss = { describing = null },
         )
     }
 
@@ -411,7 +472,7 @@ private fun countText(value: Double): String =
     if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
 
 @Composable
-private fun IngredientRow(line: IngredientLine, factor: Double) {
+private fun IngredientRow(line: IngredientLine, factor: Double, measures: MeasureSystem) {
     Row(
         modifier = Modifier.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -419,7 +480,7 @@ private fun IngredientRow(line: IngredientLine, factor: Double) {
         Text(
             // Scaled at display time from the line's own words. Nothing is rewritten and
             // nothing is stored: leaving the screen puts the recipe back as published.
-            text = scaleIngredient(line.text, factor),
+            text = displayIngredient(line.text, factor, measures),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
@@ -443,7 +504,7 @@ private fun IngredientRow(line: IngredientLine, factor: Double) {
 }
 
 @Composable
-private fun StepRow(number: Int, step: Step, captured: Set<String>) {
+private fun StepRow(number: Int, step: Step, captured: Set<String>, measures: MeasureSystem) {
     Row(
         modifier = Modifier.padding(vertical = 8.dp),
         verticalAlignment = Alignment.Top,
@@ -455,7 +516,7 @@ private fun StepRow(number: Int, step: Step, captured: Set<String>) {
             modifier = Modifier.width(32.dp),
         )
         Column {
-            Text(step.text, style = MaterialTheme.typography.bodyLarge)
+            Text(convertStep(step.text, measures), style = MaterialTheme.typography.bodyLarge)
             step.durationSeconds?.let { seconds ->
                 Spacer(Modifier.height(4.dp))
                 Text(

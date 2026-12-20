@@ -3,9 +3,15 @@ package app.cuisson.data
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cuisson.data.db.CuissonDatabase
+import app.cuisson.data.db.Ingredient_line
 import app.cuisson.data.db.Recipe as Recipe_
+import app.cuisson.data.db.Step as StepRow
+import kotlinx.serialization.json.Json
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import app.cuisson.domain.Chapter
 import app.cuisson.domain.Cookbook
@@ -37,6 +43,12 @@ data class CookRecord(val count: Int, val lastCooked: Long?)
 /** Just enough of an already-saved recipe to offer it instead of a duplicate. */
 data class SavedSource(val id: RecipeId, val title: String)
 
+/** Reads a snapshot written by any version, so a field added later is no reason to lose one. */
+private val SNAPSHOT = Json { ignoreUnknownKeys = true }
+
+@OptIn(ExperimentalUuidApi::class)
+private fun newId(): String = Uuid.random().toString()
+
 private const val REF_SEPARATOR = "\n"
 
 class RecipeRepository(private val database: CuissonDatabase) {
@@ -60,14 +72,39 @@ class RecipeRepository(private val database: CuissonDatabase) {
         queries.selectAllRecipes()
             .asFlow()
             .mapToList(Dispatchers.Default)
-            .map { rows -> rows.map(::toRecipe) }
+            .map(::together)
 
-    fun all(): List<Recipe> = queries.selectAllRecipes().executeAsList().map(::toRecipe)
+    fun all(): List<Recipe> = together(queries.selectAllRecipes().executeAsList())
+
+    /** Reads the lines of every recipe at once and deals them out. */
+    private fun together(rows: List<Recipe_>): List<Recipe> {
+        val lines = queries.selectEveryIngredient().executeAsList().groupBy { it.recipe_id }
+        val steps = queries.selectEveryStep().executeAsList().groupBy { it.recipe_id }
+        val notes = queries.selectEveryNote().executeAsList().groupBy { it.recipe_id }
+        val tags = queries.selectEveryTag().executeAsList().groupBy { it.recipe_id }
+        return rows.map { row ->
+            toRecipe(
+                row,
+                lines = lines[row.id].orEmpty().map(::toLine),
+                steps = steps[row.id].orEmpty().map(::toStep),
+                notes = notes[row.id].orEmpty().map { SourceNote(it.label, it.text) },
+                tags = tags[row.id].orEmpty().map { it.tag },
+            )
+        }
+    }
 
     fun find(id: RecipeId): Recipe? =
-        queries.selectRecipeById(id.value).executeAsOneOrNull()?.let(::toRecipe)
+        queries.selectRecipeById(id.value).executeAsOneOrNull()?.let { row ->
+            toRecipe(row, ingredientsFor(id), stepsFor(id), notesFor(id), tagsOf(id))
+        }
 
-    private fun toRecipe(row: Recipe_): Recipe {
+    private fun toRecipe(
+        row: Recipe_,
+        lines: List<IngredientLine>,
+        steps: List<Step>,
+        notes: List<SourceNote>,
+        tags: List<String>,
+    ): Recipe {
         val id = RecipeId(row.id)
         return Recipe(
             id = id,
@@ -84,10 +121,10 @@ class RecipeRepository(private val database: CuissonDatabase) {
                 cookMinutes = row.cook_minutes?.toInt(),
                 totalMinutes = row.total_minutes?.toInt(),
             ),
-            ingredients = ingredientsFor(id),
-            steps = stepsFor(id),
+            ingredients = lines,
+            steps = steps,
             notes = row.notes,
-            sourceNotes = notesFor(id),
+            sourceNotes = notes,
             imagePath = row.image_path,
             chapterId = row.chapter_id,
             language = row.language,
@@ -98,70 +135,14 @@ class RecipeRepository(private val database: CuissonDatabase) {
             ),
             createdAt = Instant.fromEpochMilliseconds(row.created_at),
             updatedAt = Instant.fromEpochMilliseconds(row.updated_at),
+            tags = tags,
+            userImagePath = row.user_image_path,
         )
     }
 
-    /**
-     * Finds recipes by name or by what goes in them.
-     *
-     * Every term is matched as a prefix, because someone typing "cho" for chocolate
-     * expects to see it before they have finished the word. A query that FTS5 cannot
-     * parse, which mostly means stray punctuation, returns nothing rather than throwing.
-     */
-    fun search(query: String): List<RecipeId> {
-        val terms = query.trim()
-            .split(Regex("\\s+"))
-            .filter { it.isNotBlank() }
-            .map { term -> term.filter { it.isLetterOrDigit() } }
-            .filter { it.isNotEmpty() }
-        if (terms.isEmpty()) return emptyList()
-        val match = terms.joinToString(" ") { "$it*" }
-        // FTS columns are nullable in the generated types, so a row can in principle
-        // come back without an id. One that does is not a recipe we can open.
-        return runCatching {
-            queries.searchRecipes(match).executeAsList()
-                .mapNotNull { row -> row.recipe_id?.let(::RecipeId) }
-        }.getOrDefault(emptyList<RecipeId>())
-    }
-
-    /**
-     * Puts recipes saved before search existed into the index.
-     *
-     * A migration cannot do this: the index is built from the recipe and its ingredient
-     * lines together, which is a join rather than a column default.
-     */
-    fun backfillSearchIfEmpty() {
-        runCatching {
-            if (queries.countSearchRows().executeAsOne() > 0L) return
-            all().forEach { recipe -> database.transaction { indexRecipe(recipe) } }
-        }
-    }
-
-    /**
-     * Best effort on purpose. A recipe the user just saved matters more than whether it
-     * can be found by searching, so a problem with the index is swallowed rather than
-     * allowed to fail the save.
-     */
-    private fun indexRecipe(recipe: Recipe) = runCatching {
-        queries.deleteSearchRow(recipe.id.value)
-        queries.insertSearchRow(
-            title = listOfNotNull(recipe.title, recipe.rawTitle).joinToString(" "),
-            // Both wordings, so a line renamed from "scallions" to "spring onions" is
-            // still found by either.
-            ingredients = recipe.ingredients
-                .flatMap { listOfNotNull(it.rawText, it.amendment) }
-                .joinToString(" "),
-            notes = listOfNotNull(
-                recipe.notes,
-                recipe.sourceNotes.joinToString(" ") { it.text }.takeIf { it.isNotBlank() },
-            ).joinToString(" "),
-            recipe_id = recipe.id.value,
-        )
-    }
 
     fun save(recipe: Recipe) {
         database.transaction {
-            indexRecipe(recipe)
             queries.insertRecipe(
                 id = recipe.id.value,
                 title = recipe.title,
@@ -185,7 +166,10 @@ class RecipeRepository(private val database: CuissonDatabase) {
                 needs_review = if (recipe.extraction.needsReview) 1L else 0L,
                 created_at = recipe.createdAt.toEpochMilliseconds(),
                 updated_at = recipe.updatedAt.toEpochMilliseconds(),
+                user_image_path = recipe.userImagePath,
             )
+            queries.deleteTagsOf(recipe.id.value)
+            recipe.tags.forEach { queries.insertTag(recipe.id.value, it) }
             recipe.ingredients.map { it.parsedIfNeeded() }.forEach { line ->
                 queries.insertIngredientLine(
                     id = line.id,
@@ -246,6 +230,8 @@ class RecipeRepository(private val database: CuissonDatabase) {
      * Durations are read again from every step as it goes in. A step someone rewrote from
      * twenty minutes to twenty-five has to offer the timer they meant, and the reading is
      * cheap enough to do for all of them rather than guess which ones changed.
+     *
+     * What was there before goes on the Timeline, so any change can be walked back.
      */
     fun replace(recipe: Recipe) {
         // Cleared rather than kept, because save fills in only what is missing and an
@@ -256,6 +242,17 @@ class RecipeRepository(private val database: CuissonDatabase) {
             ingredients = recipe.ingredients.map { it.copy(parseConfidence = 0f) },
         )
         database.transaction {
+            find(recipe.id)?.takeIf { differences(it, recipe).isNotEmpty() }?.let { before ->
+                queries.insertChange(
+                    id = newId(),
+                    recipe_id = recipe.id.value,
+                    changed_at = recipe.updatedAt.toEpochMilliseconds(),
+                    snapshot = SNAPSHOT.encodeToString(
+                        ExportRecipe.serializer(),
+                        before.toExport(image = null),
+                    ),
+                )
+            }
             queries.deleteIngredientsOf(recipe.id.value)
             queries.deleteStepsOf(recipe.id.value)
             save(timed)
@@ -273,11 +270,12 @@ class RecipeRepository(private val database: CuissonDatabase) {
      */
     fun delete(id: RecipeId) {
         database.transaction {
-            runCatching { queries.deleteSearchRow(id.value) }
             queries.deleteIngredientsOf(id.value)
             queries.deleteStepsOf(id.value)
             queries.deleteNotesOf(id.value)
             queries.deleteCookEntriesOf(id.value)
+            queries.deleteTagsOf(id.value)
+            queries.deleteChangesOf(id.value)
             // Off every shopping list too, and everything it asked for goes with it.
             database.shoppingQueries.clearTicksForRecipe(id.value)
             database.shoppingQueries.removeRecipeFromAllLists(id.value)
@@ -482,6 +480,88 @@ class RecipeRepository(private val database: CuissonDatabase) {
             .mapToList(Dispatchers.Default)
             .map { entries -> CookRecord(entries.size, entries.firstOrNull()?.cooked_at) }
 
+    /** How often and how lately each recipe was cooked, for sorting and for search. */
+    fun observeCookRecords(): Flow<Map<RecipeId, CookRecord>> =
+        queries.cookRecords()
+            .asFlow()
+            .mapToList(Dispatchers.Default)
+            .map { rows ->
+                rows.associate { RecipeId(it.recipe_id) to CookRecord(it.times.toInt(), it.last_cooked) }
+            }
+
+    /** The rating and note a Cook Entry may carry, added whenever the user feels like it. */
+    fun describeCook(entryId: String, rating: Int?, note: String?) = queries.updateCookEntry(
+        rating = rating?.coerceIn(1, 5)?.toLong(),
+        note = note?.trim()?.takeIf { it.isNotEmpty() },
+        id = entryId,
+    )
+
+    fun deleteCook(entryId: String) = queries.deleteCookEntry(entryId)
+
+    /** Everything that has happened to a recipe, newest first. */
+    fun observeTimeline(id: RecipeId): Flow<List<TimelineEvent>> = combine(
+        queries.selectRecipeById(id.value).asFlow().mapToList(Dispatchers.Default),
+        queries.cookEntriesFor(id.value).asFlow().mapToList(Dispatchers.Default),
+        queries.changesOf(id.value).asFlow().mapToList(Dispatchers.Default),
+    ) { _, _, _ -> timeline(id) }
+
+    fun timeline(id: RecipeId): List<TimelineEvent> {
+        val now = find(id) ?: return emptyList()
+        // Each change holds the recipe as it was before, so what it did is the difference
+        // between that and whatever came next. The newest one is followed by the present.
+        var after = now
+        val changes = queries.changesOf(id.value).executeAsList().mapNotNull { row ->
+            val before = snapshot(row.snapshot) ?: return@mapNotNull null
+            TimelineEvent.Changed(row.id, row.changed_at, differences(before, after))
+                .also { after = before }
+        }
+        val cooks = queries.cookEntriesFor(id.value).executeAsList().map {
+            TimelineEvent.Cooked(it.id, it.cooked_at, it.rating?.toInt(), it.note)
+        }
+        return (changes + cooks).sortedByDescending { it.at } +
+            TimelineEvent.Added(now.createdAt.toEpochMilliseconds())
+    }
+
+    /**
+     * Puts a recipe back to how it was before one change.
+     *
+     * Going back is itself a change, so it lands on the Timeline and can be undone too.
+     * Pictures, tags and where it is filed stay as they are now: they were never part of it.
+     */
+    fun walkBack(id: RecipeId, changeId: String, now: Long) {
+        val current = find(id) ?: return
+        val row = queries.selectChange(changeId).executeAsOneOrNull() ?: return
+        val before = snapshot(row.snapshot) ?: return
+        replace(
+            before.copy(
+                imagePath = current.imagePath,
+                userImagePath = current.userImagePath,
+                tags = current.tags,
+                chapterId = current.chapterId,
+                updatedAt = Instant.fromEpochMilliseconds(now),
+            )
+        )
+    }
+
+    private fun snapshot(text: String): Recipe? = runCatching {
+        SNAPSHOT.decodeFromString(ExportRecipe.serializer(), text)
+            .toRecipe(imagePath = null, chapterId = null)
+    }.getOrNull()
+
+    fun tagsOf(id: RecipeId): List<String> = queries.selectTagsOf(id.value).executeAsList()
+
+    fun setTags(id: RecipeId, tags: List<String>, now: Long) = database.transaction {
+        queries.deleteTagsOf(id.value)
+        tags.map { it.trim() }.filter { it.isNotEmpty() }
+            .forEach { queries.insertTag(id.value, it) }
+        // The library watches the recipe table, so this is also what makes it look again.
+        queries.touchRecipe(now, id.value)
+    }
+
+    /** The user's own photograph, or null to go back to the publisher's. */
+    fun setUserImage(id: RecipeId, path: String?, now: Long) =
+        queries.setUserImagePath(path, now, id.value)
+
     fun cookCount(id: RecipeId): Int =
         queries.cookEntriesFor(id.value).executeAsList().size
 
@@ -493,32 +573,7 @@ class RecipeRepository(private val database: CuissonDatabase) {
     }
 
     fun ingredientsFor(id: RecipeId): List<IngredientLine> =
-        queries.selectIngredientsForRecipe(id.value).executeAsList().map { row ->
-            IngredientLine(
-                id = row.id,
-                position = row.position.toInt(),
-                rawText = row.raw_text,
-                amendment = row.amendment,
-                groupLabel = row.group_label,
-                quantity = row.quantity_min?.let {
-                    QuantityRange(it, row.quantity_max ?: it)
-                },
-                unit = row.unit_canonical?.let { canonical ->
-                    MeasureUnit(
-                        canonical = canonical,
-                        system = row.unit_system.toUnitSystem(),
-                        alternate = row.unit_alt_canonical?.let { alt ->
-                            MeasureUnit(alt, row.unit_alt_system.toUnitSystem())
-                        },
-                    )
-                },
-                itemText = row.item_text,
-                preparation = row.preparation,
-                optional = row.optional == 1L,
-                canonicalItemId = row.canonical_item_id,
-                parseConfidence = row.parse_confidence.toFloat(),
-            )
-        }
+        queries.selectIngredientsForRecipe(id.value).executeAsList().map(::toLine)
 
     fun notesFor(id: RecipeId): List<SourceNote> =
         queries.selectNotesForRecipe(id.value).executeAsList().map {
@@ -526,20 +581,43 @@ class RecipeRepository(private val database: CuissonDatabase) {
         }
 
     fun stepsFor(id: RecipeId): List<Step> =
-        queries.selectStepsForRecipe(id.value).executeAsList().map { row ->
-            Step(
-                id = row.id,
-                position = row.position.toInt(),
-                sourceText = row.text,
-                amendment = row.amendment,
-                durationSeconds = row.duration_seconds?.toInt(),
-                references = row.unresolved_refs
-                    ?.split(REF_SEPARATOR)
-                    ?.filter { it.isNotBlank() }
-                    ?: emptyList(),
-            )
-        }
+        queries.selectStepsForRecipe(id.value).executeAsList().map(::toStep)
 }
+
+private fun toLine(row: Ingredient_line) = IngredientLine(
+    id = row.id,
+    position = row.position.toInt(),
+    rawText = row.raw_text,
+    amendment = row.amendment,
+    groupLabel = row.group_label,
+    quantity = row.quantity_min?.let { QuantityRange(it, row.quantity_max ?: it) },
+    unit = row.unit_canonical?.let { canonical ->
+        MeasureUnit(
+            canonical = canonical,
+            system = row.unit_system.toUnitSystem(),
+            alternate = row.unit_alt_canonical?.let { alt ->
+                MeasureUnit(alt, row.unit_alt_system.toUnitSystem())
+            },
+        )
+    },
+    itemText = row.item_text,
+    preparation = row.preparation,
+    optional = row.optional == 1L,
+    canonicalItemId = row.canonical_item_id,
+    parseConfidence = row.parse_confidence.toFloat(),
+)
+
+private fun toStep(row: StepRow) = Step(
+    id = row.id,
+    position = row.position.toInt(),
+    sourceText = row.text,
+    amendment = row.amendment,
+    durationSeconds = row.duration_seconds?.toInt(),
+    references = row.unresolved_refs
+        ?.split(REF_SEPARATOR)
+        ?.filter { it.isNotBlank() }
+        ?: emptyList(),
+)
 
 /**
  * Reads a line that has not been read yet.

@@ -1,0 +1,32 @@
+-- Version 8 to version 9.
+--
+-- Tags, the Timeline, a photograph of your own, and settings.
+
+-- A Tag exists for as long as a recipe carries it, so there is no table of tags to keep
+-- tidy and nothing to delete when the last recipe loses one.
+CREATE TABLE recipe_tag (
+    recipe_id           TEXT    NOT NULL,
+    tag                 TEXT    NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (recipe_id, tag)
+);
+
+-- One row each time a recipe was changed, holding the recipe as it was before.
+CREATE TABLE recipe_change (
+    id                  TEXT    NOT NULL PRIMARY KEY,
+    recipe_id           TEXT    NOT NULL,
+    changed_at          INTEGER NOT NULL,
+    snapshot            TEXT    NOT NULL
+);
+
+CREATE INDEX recipe_change_recipe ON recipe_change(recipe_id, changed_at);
+
+CREATE TABLE setting (
+    name                TEXT    NOT NULL PRIMARY KEY,
+    value               TEXT    NOT NULL
+);
+
+ALTER TABLE recipe ADD COLUMN user_image_path TEXT;
+
+-- Searching moved into Kotlin. SQLite's index cannot forgive a spelling mistake or know
+-- that oignon is onion, and which index modules exist differs between devices.
+DROP TABLE recipe_search;

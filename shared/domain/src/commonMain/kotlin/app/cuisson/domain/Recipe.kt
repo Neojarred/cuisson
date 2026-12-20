@@ -27,7 +27,13 @@ data class Recipe(
     val extraction: Extraction,
     val createdAt: Instant,
     val updatedAt: Instant,
-)
+    val tags: List<String> = emptyList(),
+    /** The user's own photograph of this. Never confused with [imagePath], the publisher's. */
+    val userImagePath: String? = null,
+) {
+    /** The one picture shown for it. The user's own, as soon as there is one. */
+    val coverPath: String? get() = userImagePath ?: imagePath
+}
 
 @JvmInline
 value class RecipeId(val value: String)

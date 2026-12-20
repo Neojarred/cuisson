@@ -287,3 +287,24 @@ internal fun guessAisle(key: String): Aisle {
     return AISLE_HINTS.firstOrNull { (_, hints) -> words.any { it in hints } }?.first
         ?: Aisle.OTHER
 }
+
+/**
+ * The shipped ingredient these words name, all of them and nothing else.
+ *
+ * Stricter than [resolveIngredient], which is built to find "2 finely chopped onions" in an
+ * ingredient line. In a search, "onion soup" is not onion.
+ */
+fun ingredientNamed(words: String): CanonicalIngredient? =
+    IngredientCatalogue.index[ingredientKey(words)]?.let(IngredientCatalogue::find)
+
+/** This ingredient and every Family above it, so a red onion answers to "onion". */
+fun CanonicalIngredient.andItsFamily(): List<String> = buildList {
+    var current: CanonicalIngredient? = this@andItsFamily
+    while (current != null && current.id !in this) {
+        add(current.id)
+        current = current.family?.let(IngredientCatalogue::find)
+    }
+}
+
+/** Lower case and without accents, the form everything is compared in. */
+fun folded(text: String): String = fold(text)

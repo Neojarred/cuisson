@@ -7,6 +7,18 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import app.cuisson.data.ExportException
 import app.cuisson.data.RestoreReport
+import app.cuisson.data.LibraryOrder
+import app.cuisson.data.LibrarySearch
+import app.cuisson.data.SearchResult
+import app.cuisson.data.ordered
+import app.cuisson.data.recipeAsPage
+import app.cuisson.data.recipeAsText
+import app.cuisson.domain.Recipe
+import app.cuisson.text.MeasureSystem
+import androidx.activity.compose.BackHandler
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -41,6 +53,16 @@ class MainActivity : ComponentActivity() {
     private var tab by mutableStateOf(Tab.Recipes)
     private var openCookbookId by mutableStateOf<String?>(null)
     private var editing by mutableStateOf(false)
+    private var inSettings by mutableStateOf(false)
+    private var order by mutableStateOf(LibraryOrder.RECENT)
+    private var chosenTags by mutableStateOf(emptySet<String>())
+
+    /** A file another app asked Cuisson to open, until the user says yes to it. */
+    private var offered by mutableStateOf<Uri?>(null)
+
+    private val pickPhoto = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) openId?.let { keepPhoto(it, uri) } }
 
     /**
      * The system's own save and open dialogs, so an Export File can go to a folder, a USB
@@ -55,7 +77,7 @@ class MainActivity : ComponentActivity() {
 
     private val restoreFrom = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
-    ) { uri -> uri?.let(::restore) }
+    ) { uri -> uri?.let { restore(it) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +89,10 @@ class MainActivity : ComponentActivity() {
             openId = savedInstanceState.getString(STATE_RECIPE)?.let(::RecipeId)
             openCookbookId = savedInstanceState.getString(STATE_COOKBOOK)
             query = savedInstanceState.getString(STATE_QUERY).orEmpty()
+            inSettings = savedInstanceState.getBoolean(STATE_SETTINGS)
+            order = LibraryOrder.entries
+                .firstOrNull { it.name == savedInstanceState.getString(STATE_ORDER) } ?: LibraryOrder.RECENT
+            chosenTags = savedInstanceState.getStringArrayList(STATE_TAGS).orEmpty().toSet()
             editing = savedInstanceState.getBoolean(STATE_EDITING)
             tab = savedInstanceState.getString(STATE_TAB)
                 ?.let { name -> Tab.entries.firstOrNull { it.name == name } } ?: Tab.Recipes
@@ -75,13 +101,16 @@ class MainActivity : ComponentActivity() {
         val recipes = repository.observeAll()
         val cookbooks = repository.observeCookbooks()
         val shopping = Cuisson.shopping(this)
+        val settings = Cuisson.settings(this)
+        val measured = settings.observeMeasures()
+        val cooked = repository.observeCookRecords()
+        val search = LibrarySearch()
         val shoppingLists = shopping.observeLists()
         // Ingredient names and aisles on a list follow the phone's language, since they
         // are what you read standing in the shop.
         val language = java.util.Locale.getDefault().language
 
         Cuisson.background.launch {
-            repository.backfillSearchIfEmpty()
             // The duration reading changed, so every step is read again once.
             repository.backfillStepDurations(all = true)
             // Likewise the ingredient parse, which is new and has nothing yet.
@@ -100,17 +129,55 @@ class MainActivity : ComponentActivity() {
                 val open = library.firstOrNull { it.id == openId }
                 val openedCookbook = shelf.firstOrNull { it.id == openCookbookId }
 
-                val shown by produceState(library, library, query) {
-                    value = if (query.isBlank()) {
-                        library
-                    } else {
-                        val ranked = withContext(Dispatchers.IO) { repository.search(query) }
-                        val byId = library.associateBy { it.id }
-                        ranked.mapNotNull(byId::get)
+                val measures by measured.collectAsStateWithLifecycle(settings.measures())
+                val records by cooked.collectAsStateWithLifecycle(emptyMap())
+                val allTags = remember(library) {
+                    library.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+                }
+                // A tag that no recipe carries any more cannot go on hiding the rest.
+                val narrowing = chosenTags.filter { it in allTags }.toSet()
+                val result by produceState<SearchResult?>(null, library, query, records) {
+                    value = if (query.isBlank()) null else withContext(Dispatchers.Default) {
+                        synchronized(search) {
+                            search.read(library)
+                            search.search(query, records)
+                        }
                     }
+                }
+                val found = result
+                val shown = remember(library, found, query, order, records, narrowing) {
+                    val base = if (query.isBlank() || found == null) library.ordered(order, records)
+                    else found.hits.map { it.recipe }
+                    base.filter { recipe -> narrowing.all { tag -> recipe.tags.any { it.equals(tag, true) } } }
+                }
+
+                offered?.let { uri ->
+                    AlertDialog(
+                        onDismissRequest = { offered = null },
+                        title = { Text("Add these recipes?") },
+                        text = {
+                            Text(
+                                "Cuisson will add what is in this file to your recipes. " +
+                                    "Nothing you have is replaced or removed."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { offered = null; restore(uri, show = true) }) { Text("Add") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { offered = null }) { Text("Cancel") }
+                        },
+                    )
                 }
 
                 when {
+                    inSettings -> SettingsScreen(
+                        measures = measures,
+                        onMeasures = settings::setMeasures,
+                        version = appVersion(),
+                        onBack = { inSettings = false },
+                    )
+
                     open != null && editing -> EditRecipeScreen(
                         recipe = open,
                         onSave = { edited ->
@@ -129,8 +196,41 @@ class MainActivity : ComponentActivity() {
                     open != null -> {
                         val record by remember(open.id) { repository.observeCookRecord(open.id) }
                             .collectAsStateWithLifecycle(CookRecord(0, null))
+                        val events by remember(open.id) { repository.observeTimeline(open.id) }
+                            .collectAsStateWithLifecycle(emptyList())
                         RecipeScreen(
                         recipe = open,
+                        measures = measures,
+                        timeline = events,
+                        onDescribeCook = { entry, rating, note ->
+                            Cuisson.background.launch { repository.describeCook(entry, rating, note) }
+                        },
+                        onDeleteCook = { entry ->
+                            Cuisson.background.launch { repository.deleteCook(entry) }
+                        },
+                        onWalkBack = { change ->
+                            Cuisson.background.launch {
+                                repository.walkBack(open.id, change, System.currentTimeMillis())
+                            }
+                        },
+                        knownTags = allTags,
+                        onSetTags = { tags ->
+                            Cuisson.background.launch {
+                                repository.setTags(open.id, tags, System.currentTimeMillis())
+                            }
+                        },
+                        onPickPhoto = {
+                            pickPhoto.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onRemovePhoto = {
+                            Cuisson.background.launch {
+                                repository.setUserImage(open.id, null, System.currentTimeMillis())
+                                ImageStore(applicationContext).deleteOwn(open.id.value)
+                            }
+                        },
+                        onShare = { how, factor -> share(open, how, factor, measures, language) },
                         cookCount = record.count,
                         lastCooked = record.lastCooked,
                         cookbooks = shelf,
@@ -219,7 +319,12 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    else -> Scaffold(
+                    else -> {
+                        // Back leaves a search or another tab before it leaves the app.
+                        BackHandler(enabled = tab != Tab.Recipes || query.isNotEmpty()) {
+                            if (tab != Tab.Recipes) tab = Tab.Recipes else query = ""
+                        }
+                        Scaffold(
                         bottomBar = {
                             NavigationBar {
                                 NavigationBarItem(
@@ -274,7 +379,17 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             },
+                            result = found.takeIf { query.isNotBlank() },
+                            order = order,
+                            onOrder = { order = it },
+                            tags = allTags,
+                            chosenTags = narrowing,
+                            onToggleTag = { tag ->
+                                chosenTags = if (tag in narrowing) narrowing - tag else narrowing + tag
+                            },
+                            onSettings = { inSettings = true },
                         )
+                    }
                     }
                 }
             }
@@ -296,6 +411,13 @@ class MainActivity : ComponentActivity() {
         onRestore: () -> Unit,
         onOpenCookbook: (Cookbook) -> Unit,
         onCreateCookbook: (String) -> Unit,
+        result: SearchResult?,
+        order: LibraryOrder,
+        onOrder: (LibraryOrder) -> Unit,
+        tags: List<String>,
+        chosenTags: Set<String>,
+        onToggleTag: (String) -> Unit,
+        onSettings: () -> Unit,
     ) {
         androidx.compose.foundation.layout.Box(modifier) {
             when (tab) {
@@ -308,6 +430,13 @@ class MainActivity : ComponentActivity() {
                     onImport = onImport,
                     onExport = onExport,
                     onRestore = onRestore,
+                    onSettings = onSettings,
+                    result = result,
+                    order = order,
+                    onOrder = onOrder,
+                    tags = tags,
+                    chosenTags = chosenTags,
+                    onToggleTag = onToggleTag,
                 )
                 Tab.Cookbooks -> CookbooksScreen(
                     cookbooks = shelf,
@@ -337,7 +466,47 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Restoring never deletes anything, so it needs no confirmation beyond picking the file. */
-    private fun restore(uri: Uri) {
+    private fun keepPhoto(id: RecipeId, uri: Uri) {
+        val images = ImageStore(applicationContext)
+        val repository = Cuisson.repository(this)
+        Cuisson.background.launch {
+            val now = System.currentTimeMillis()
+            val path = images.writeOwn(id.value, uri, now)
+            if (path != null) repository.setUserImage(id, path, now)
+            else runOnUiThread {
+                Toast.makeText(this@MainActivity, "That picture could not be read.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun share(
+        recipe: Recipe,
+        how: ShareAs,
+        factor: Double,
+        measures: MeasureSystem,
+        language: String,
+    ) {
+        val sharing = RecipeSharing(this)
+        when (how) {
+            ShareAs.TEXT -> sharing.text(recipe, recipeAsText(recipe, factor, measures, language))
+            ShareAs.PRINT -> sharing.print(recipe) { photo ->
+                recipeAsPage(recipe, factor, measures, language, photo)
+            }
+            ShareAs.FILE -> {
+                val exports = Cuisson.exports(this)
+                Cuisson.background.launch {
+                    val bytes = exports.exportOne(recipe.id, appVersion(), System.currentTimeMillis()) { path ->
+                        File(path).takeIf { it.isFile }?.readBytes()
+                    } ?: return@launch
+                    val file = sharing.keep(recipe, bytes)
+                    runOnUiThread { sharing.file(recipe, file) }
+                }
+            }
+        }
+    }
+
+    /** [show] opens the recipe afterwards, when the file held just one. */
+    private fun restore(uri: Uri, show: Boolean = false) {
         val exports = Cuisson.exports(this)
         val images = ImageStore(applicationContext)
         Cuisson.background.launch {
@@ -349,6 +518,7 @@ class MainActivity : ComponentActivity() {
                     readImage = { path -> File(path).takeIf { it.isFile }?.readBytes() },
                     writeImage = images::write,
                 )
+                if (show) report.recipes.singleOrNull()?.let { runOnUiThread { openId = it } }
                 restoredSentence(report)
             } catch (e: ExportException) {
                 e.message ?: "That file could not be restored."
@@ -370,6 +540,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openFrom(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) offered = intent.data
         val id = intent?.getStringExtra(EXTRA_OPEN_RECIPE) ?: return
         openId = RecipeId(id)
         editing = false
@@ -387,6 +558,9 @@ class MainActivity : ComponentActivity() {
         outState.putString(STATE_QUERY, query)
         outState.putBoolean(STATE_EDITING, editing)
         outState.putString(STATE_TAB, tab.name)
+        outState.putBoolean(STATE_SETTINGS, inSettings)
+        outState.putString(STATE_ORDER, order.name)
+        outState.putStringArrayList(STATE_TAGS, ArrayList(chosenTags))
     }
 
     companion object {
@@ -398,6 +572,9 @@ class MainActivity : ComponentActivity() {
         private const val STATE_QUERY = "query"
         private const val STATE_EDITING = "editing"
         private const val STATE_TAB = "tab"
+        private const val STATE_SETTINGS = "settings"
+        private const val STATE_ORDER = "order"
+        private const val STATE_TAGS = "tags"
     }
 }
 

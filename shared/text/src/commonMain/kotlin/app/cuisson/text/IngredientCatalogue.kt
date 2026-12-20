@@ -327,7 +327,7 @@ private fun MutableList<CanonicalIngredient>.entries() {
         also = "whole milk|semi-skimmed milk|skimmed milk|lait entier|lait demi-ecreme|" +
             "full-fat milk")
     i("cream", "cream", "crème liquide", dairy, density = 1.0, soldBy = SoldBy.VOLUME,
-        also = "double cream|heavy cream|whipping cream|heavy whipping cream|single cream|" +
+        also = "creme|double cream|heavy cream|whipping cream|heavy whipping cream|single cream|" +
             "creme entiere|creme fleurette|creme liquide entiere")
     i("creme-fraiche", "crème fraîche", "crème fraîche", family = "cream", density = 1.0,
         soldBy = SoldBy.VOLUME, also = "creme fraiche epaisse")

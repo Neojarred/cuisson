@@ -1,6 +1,12 @@
 package app.cuisson.android
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import app.cuisson.data.userImageName
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
@@ -15,6 +21,7 @@ import java.io.File
  */
 class ImageStore(context: Context) {
 
+    private val resolver = context.contentResolver
     private val directory = File(context.filesDir, "images").apply { mkdirs() }
 
     fun write(recipeId: String, bytes: ByteArray): String {
@@ -51,12 +58,52 @@ class ImageStore(context: Context) {
 
     private companion object {
         const val STAGING = "staging"
+        const val LONGEST_SIDE = 1600
     }
 
     fun pathFor(recipeId: String): String? =
         File(directory, "$recipeId.img").takeIf { it.exists() }?.absolutePath
 
+    /** The recipe's pictures, the publisher's and the user's own. */
     fun delete(recipeId: String) {
         File(directory, "$recipeId.img").delete()
+        deleteOwn(recipeId)
+    }
+
+    /**
+     * Copies a photograph the user picked, small enough to keep hundreds of.
+     *
+     * The name changes every time, because pictures are cached by path and a second photo
+     * under the first one's name would go on showing the first.
+     */
+    fun writeOwn(recipeId: String, picked: Uri, now: Long): String? = runCatching {
+        val name = "${userImageName(recipeId)}-$now"
+        val bytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // ImageDecoder turns a photo taken sideways the right way up.
+            val photo = ImageDecoder.decodeBitmap(
+                ImageDecoder.createSource(resolver, picked)
+            ) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val longest = maxOf(info.size.width, info.size.height)
+                if (longest > LONGEST_SIDE) {
+                    val scale = LONGEST_SIDE.toDouble() / longest
+                    decoder.setTargetSize(
+                        (info.size.width * scale).toInt().coerceAtLeast(1),
+                        (info.size.height * scale).toInt().coerceAtLeast(1),
+                    )
+                }
+            }
+            ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                .toByteArray()
+        } else {
+            resolver.openInputStream(picked)!!.use { it.readBytes() }
+        }
+        deleteOwn(recipeId)
+        write(name, bytes)
+    }.getOrNull()
+
+    fun deleteOwn(recipeId: String) {
+        directory.listFiles { file -> file.name.startsWith(userImageName(recipeId)) }
+            ?.forEach { it.delete() }
     }
 }
