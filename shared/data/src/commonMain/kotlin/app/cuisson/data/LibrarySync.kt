@@ -7,6 +7,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlin.uuid.ExperimentalUuidApi
@@ -37,12 +38,22 @@ data class SyncReport(
 /**
  * What one device knows, whole. Written again under a new name each time it changes.
  *
- * It names every record in the library, so devices and files are listed once and then referred to
- * by their place in the list. Some servers take nothing over 1 MB.
+ * The records are in pages beside it, so that the list stays small whatever the size of the
+ * library: some servers take nothing over 1 MB, and a page that has not changed is not sent or
+ * read again. [broken] names files this device found damaged, for whoever has their contents to
+ * send again.
  */
 @Serializable
 internal data class SyncHead(
     val format: Int = SYNC_FORMAT,
+    val device: String,
+    val pages: List<String>,
+    val broken: List<String> = emptyList(),
+)
+
+/** Some of what one device knows. Devices and files are listed once, and referred to by place. */
+@Serializable
+internal data class SyncPage(
     val device: String,
     val devices: List<String>,
     val bundles: List<String>,
@@ -69,11 +80,12 @@ private const val SYNC_FORMAT = 1
  *
  *     library-<format>-<id>                        which library this is, all in the name
  *     devices/<device>/<number>-<hash>-<size>.json   what that device knows
+ *     devices/<device>/p-<hash>-<size>.json        its pages
  *     bundles/<hash>-<size>.json                   the records themselves, several to a file
  *     pictures/<hash>-<size>
  *
  * No file is ever given other contents. A device adds under names made from what is inside and
- * removes only its own old lists of what it knows, so two devices at once, a cut connection and
+ * removes only its own old lists of what it knows and their pages, so two devices at once, a cut connection and
  * a server that breaks its promises can leave something missing but never something wrong.
  * Nothing is believed until it matches its name. The size is there so that a file cut off
  * halfway shows in the listing, and whichever device has the contents writes it again.
@@ -112,9 +124,12 @@ class LibrarySync(
     suspend fun connect(folder: SyncFolder) = ONE_AT_A_TIME.withLock {
         listOf(ROOT, "$ROOT/devices", "$ROOT/bundles", "$ROOT/pictures").forEach { folder.makeFolder(it) }
         // Two devices starting at the same moment leave two. They share everything else, so
-        // either will do, and the one already in use does best.
+        // either will do, and one this device has been part of before does best: what it knew of
+        // the library is kept under that one's name.
         val found = libraries(folder)
-        val library = setting(LIBRARY)?.takeIf { it in found } ?: found.minOrNull() ?: newId().also {
+        val known = sync.knownLibraries().executeAsList()
+        val library = setting(LIBRARY)?.takeIf { it in found } ?: found.filter { it in known }.minOrNull()
+            ?: found.minOrNull() ?: newId().also {
             folder.put("$ROOT/library-$SYNC_FORMAT-$it", it.encodeToByteArray())
         }
         // Reading is not proof of being allowed to write.
@@ -123,11 +138,8 @@ class LibrarySync(
         folder.delete(trial)
 
         database.transaction {
-            if (library != setting(LIBRARY)) {
-                sync.clearSyncRecords()
-                sync.clearSyncSeen()
-                put(LIBRARY, library)
-            }
+            // What was known of another library is kept, for the day this device goes back to it.
+            put(LIBRARY, library)
             // Always, because this may be a phone set up from another one's copy, which would
             // otherwise go on under the same name as the phone it was copied from.
             becomeNewDevice()
@@ -142,11 +154,11 @@ class LibrarySync(
      */
     suspend fun sync(folder: SyncFolder, now: Long, receive: Boolean = true): SyncReport = ONE_AT_A_TIME.withLock {
         val library = setting(LIBRARY) ?: throw SyncException(SyncProblem.ANOTHER_FOLDER, "never connected")
+        noted = now
         // An unmounted disk shows an empty folder. Empty is never read as "all deleted".
         if (library !in libraries(folder)) throw SyncException(SyncProblem.ANOTHER_FOLDER, "no marker, or another")
         val devices = folder.list("$ROOT/devices") ?: throw SyncException(SyncProblem.ANOTHER_FOLDER, "no devices")
-        val held = folder.whole("$ROOT/bundles")?.toMutableSet()
-            ?: throw SyncException(SyncProblem.ANOTHER_FOLDER, "no bundles")
+        val listed = folder.whole("$ROOT/bundles") ?: throw SyncException(SyncProblem.ANOTHER_FOLDER, "no bundles")
 
         val ownHeads = heads(folder, devices, device())
         if ((ownHeads.firstOrNull()?.let(::numberOf) ?: 0) > number()) {
@@ -157,23 +169,30 @@ class LibrarySync(
         val me = device()
 
         val news = if (receive) news(folder, devices, me) else News(emptyList(), false)
+        // A file that any device could not read, or that this one failed to write, is not counted
+        // as there. Whoever has its contents sends it again, and a copy found elsewhere is used.
+        val doubted = doubts() + named(BROKEN) + news.heads.flatMap { it.broken }
+        val held = (listed - doubted).toMutableSet()
         // Worked out once without changing anything, to learn what has to be fetched. Then again
         // with the library held still, because it may have been changed in the meantime.
         val fetched = if (receive) fetch(folder, news, held, me, now) else Fetched()
         var done = database.transactionWithResult { take(news, fetched, held, me, now, receive, atOnce()) }
         var received = done.received
-        var incomplete = news.incomplete || done.incomplete
         val copies = done.copies
         // Nothing can be read or saved while records are being written, and a whole library takes
         // seconds. So it arrives in parts, with room in between for whoever is using the app.
         var goes = done.rows.size
         while (done.more && goes-- > 0) {
             yield()
-            done = database.transactionWithResult { take(News(emptyList(), false), fetched, held, me, now, receive, atOnce()) }
+            // What could not be settled while what it hangs off waited is heard again.
+            val again = News(news.heads.filter { it.device in done.unfinished }, false)
+            done = database.transactionWithResult { take(again, fetched, held, me, now, receive, atOnce()) }
             received += done.received
-            incomplete = incomplete || done.incomplete
         }
-        val sent = publish(folder, me, done, held, ownHeads)
+        // How the last part left things. Each part looks at every record again, so what is still
+        // missing shows there, and what an earlier part could not settle may have been settled since.
+        val incomplete = news.incomplete || done.incomplete
+        val sent = publish(folder, me, done, held, ownHeads, doubted)
         put(LAST, now.toString())
         SyncReport(received, sent.first, copies, incomplete, sent.second)
     }
@@ -184,23 +203,47 @@ class LibrarySync(
 
     private class News(val heads: List<Head>, val incomplete: Boolean)
 
-    private class Head(val device: String, val name: String, val records: Map<String, Row>)
+    private class Head(
+        val device: String,
+        val name: String,
+        val records: Map<String, Row>,
+        val pages: List<String>,
+        val broken: List<String>,
+    )
 
     private suspend fun news(folder: SyncFolder, devices: List<RemoteFile>, me: String): News {
-        val seen = sync.syncSeen().executeAsList().associate { it.device to it.head }
+        val seen = sync.syncSeen(library()).executeAsList().associateBy { it.device }
         var incomplete = false
         val heads = devices.map { it.name }.filter { it != me && DEVICE.matches(it) }.sorted().mapNotNull { other ->
-            for (name in heads(folder, devices, other)) {
-                if (seen[other] == name) break
+            val known = seen[other]?.pages?.let { runCatching { json.decodeFromString(NAMES, it) }.getOrNull() }.orEmpty().toSet()
+            heads@ for (name in heads(folder, devices, other)) {
+                if (seen[other]?.head == name) break
                 val bytes = folder.verified("$ROOT/devices/$other/$name", name.substringAfter('-'))
                 if (bytes == null) { incomplete = true; continue }
-                val head = json.decodeFromString(SyncHead.serializer(), bytes.decodeToString())
+                // Whole, and still not readable by this version: as good as damaged, and the next
+                // list that device writes may do better.
+                val head = runCatching { json.decodeFromString(SyncHead.serializer(), bytes.decodeToString()) }.getOrNull()
+                    ?: run { incomplete = true; null } ?: continue
                 if (head.format > SYNC_FORMAT) throw SyncException(SyncProblem.NEWER, "format ${head.format}")
-                fun Map<Int, Int>.named(): Vector = mapKeys { head.devices[it.key] }
-                return@mapNotNull Head(other, name, head.records.mapValues { (_, entry) ->
-                    // Without a file it was never sent, and there is nothing to wait for yet.
-                    Row(if (entry.bundle == null) "" else entry.hash, entry.bundle?.let(head.bundles::get), entry.vector.named(), entry.used.named(), entry.gone.named(), entry.goneUsed.named(), entry.at)
-                })
+                val records = mutableMapOf<String, Row>()
+                // A page already taken in whole says nothing new.
+                for (page in head.pages - known) {
+                    if (!PAGE_NAME.matches(page)) continue
+                    val text = folder.verified("$ROOT/devices/$other/$page", page.removePrefix("p-"))
+                    if (text == null) { incomplete = true; noteBroken(page, true); continue@heads }
+                    noteBroken(page, false)
+                    val read = runCatching { json.decodeFromString(SyncPage.serializer(), text.decodeToString()) }.getOrNull()
+                        ?: run { incomplete = true; null } ?: continue@heads
+                    fun Map<Int, Int>.named(): Vector = mapKeys { read.devices[it.key] }
+                    read.records.forEach { (key, entry) ->
+                        // Without a file it was never sent, and there is nothing to have yet.
+                        records[key] = Row(
+                            if (entry.bundle == null) "" else entry.hash, entry.bundle?.let(read.bundles::get),
+                            entry.vector.named(), entry.used.named(), entry.gone.named(), entry.goneUsed.named(), entry.at,
+                        )
+                    }
+                }
+                return@mapNotNull Head(other, name, records, head.pages, head.broken)
             }
             null
         }
@@ -224,13 +267,17 @@ class LibrarySync(
             if (needs.isEmpty() && pictures.isEmpty()) return fetched
             needs.entries.groupBy({ it.value }, { it.key }).forEach { (bundle, hashes) ->
                 if (!BUNDLE_NAME.matches(bundle)) return@forEach
-                val bytes = folder.verified("$ROOT/bundles/$bundle", bundle) ?: return@forEach
+                val bytes = folder.verified("$ROOT/bundles/$bundle", bundle)
+                noteBroken(bundle, bytes == null)
+                if (bytes == null) return@forEach
                 val inside = json.decodeFromString(BUNDLE, bytes.decodeToString())
                 hashes.forEach { hash -> inside[hash]?.let { fetched.texts[hash] = it } }
             }
             pictures.forEach { need ->
                 if (!PICTURE_NAME.matches(need.name)) return@forEach
-                folder.verified("$ROOT/pictures/${need.name}", need.name)?.let { fetched.pictures[need] = keep(need, it) }
+                val bytes = folder.verified("$ROOT/pictures/${need.name}", need.name)
+                noteBroken(need.name, bytes == null)
+                bytes?.let { fetched.pictures[need] = keep(need, it) }
             }
         }
         return fetched
@@ -260,6 +307,7 @@ class LibrarySync(
         val copies: Int,
         val incomplete: Boolean,
         val more: Boolean,
+        val unfinished: Set<String>,
     )
 
     private fun take(news: News, fetched: Fetched, held: Set<String>, me: String, now: Long, receive: Boolean, atOnce: Int): Done {
@@ -289,8 +337,10 @@ class LibrarySync(
             }
         }
         rows.forEach { (key, row) -> if (before[key] != row) save(key, row) }
-        news.heads.filter { it.device !in merged.unfinished }.forEach { sync.putSyncSeen(it.device, it.name) }
-        return Done(rows, after, merged.takes.size + merged.drops.size, merged.copies, merged.incomplete, merged.more)
+        news.heads.filter { it.device !in merged.unfinished }.forEach {
+            sync.putSyncSeen(library(), it.device, it.name, json.encodeToString(NAMES, it.pages))
+        }
+        return Done(rows, after, merged.takes.size + merged.drops.size, merged.copies, merged.incomplete, merged.more, merged.unfinished)
     }
 
     // What the others may read.
@@ -301,10 +351,11 @@ class LibrarySync(
         done: Done,
         held: MutableSet<String>,
         ownHeads: List<String>,
+        doubted: Collection<String>,
     ): Pair<Int, Int> {
         val rows = done.rows
         // New here, or gone from the folder: a NAS restored from last month has lost some.
-        val (tooLarge, shown) = sendPictures(folder, done.library.filterKeys { rows[it]?.deleted == false }) { rows[it]?.bundle == null }
+        val (tooLarge, shown) = sendPictures(folder, done.library.filterKeys { rows[it]?.deleted == false }, doubted) { rows[it]?.bundle == null }
         val toSend = rows.filter { (key, row) ->
             !row.deleted && (row.bundle == null || row.bundle !in held) && done.library[key] != null && row.taken == row.hash &&
                 // No use to anybody without its picture.
@@ -343,14 +394,53 @@ class LibrarySync(
             send()
         }
 
-        val names = rows.values.flatMap { it.vector.keys + it.used.keys + it.gone.keys }.distinct().sorted()
+        // Pages that are already there whole are left alone, and only changed ones are sent.
+        folder.makeFolder("$ROOT/devices/$me")
+        val own = (folder.whole("$ROOT/devices/$me").orEmpty() - doubted.toSet()).toSet()
+        val pages = pagesOf(rows.keys).map { keys ->
+            val bytes = page(me, keys.associateWith(rows::getValue))
+            val name = "p-${nameOf(bytes)}.json"
+            if (name !in own) folder.put("$ROOT/devices/$me/$name", bytes)
+            name
+        }
+        val broken = named(BROKEN).sorted()
+        val head = json.encodeToString(SyncHead.serializer(), SyncHead(device = me, pages = pages, broken = broken)).encodeToByteArray()
+        val name = nameOf(head) + ".json"
+        // Known to have arrived, not only listed. It may have been cut short.
+        if (ownHeads.firstOrNull()?.substringAfter('-') == name && setting(HEAD_SENT) == name) return toSend.size to tooLarge
+
+        // Taken before it is used. A number cut off halfway is lost, never used twice.
+        val number = number() + 1
+        put(NUMBER, number.toString())
+        folder.put("$ROOT/devices/$me/${number.toString().padStart(10, '0')}-$name", head)
+        put(HEAD_SENT, name)
+        // The one before stays, with its pages, for a device that is reading it now.
+        ownHeads.drop(1).forEach { folder.delete("$ROOT/devices/$me/$it") }
+        val kept = pages + setting(HEAD_PAGES)?.let { json.decodeFromString(NAMES, it) }.orEmpty()
+        own.filter { PAGE_NAME.matches(it) && it !in kept }.forEach { folder.delete("$ROOT/devices/$me/$it") }
+        put(HEAD_PAGES, json.encodeToString(NAMES, pages))
+        return toSend.size to tooLarge
+    }
+
+    /**
+     * The same keys go to the same page every time, so a page whose records have not changed is
+     * the same file. There are more pages as the library grows, about a thousand records to each.
+     */
+    private fun pagesOf(keys: Collection<String>): List<List<String>> {
+        var count = 1
+        while (keys.size > count * PAGE_RECORDS) count *= 2
+        return keys.sorted().groupBy { (recordHash(it).take(8).toLong(16) % count).toInt() }.entries.sortedBy { it.key }.map { it.value }
+    }
+
+    private fun page(me: String, rows: Map<String, Row>): ByteArray {
+        val names = rows.values.flatMap { it.vector.keys + it.used.keys + it.gone.keys + it.goneUsed.keys }.distinct().sorted()
         val bundles = rows.values.mapNotNull { it.bundle }.distinct().sorted()
         val nameAt = names.withIndex().associate { it.value to it.index }
         val bundleAt = bundles.withIndex().associate { it.value to it.index }
         fun Vector.placed() = entries.map { nameAt.getValue(it.key) to it.value }.sortedBy { it.first }.toMap()
-        val head = json.encodeToString(
-            SyncHead.serializer(),
-            SyncHead(
+        return json.encodeToString(
+            SyncPage.serializer(),
+            SyncPage(
                 device = me, devices = names, bundles = bundles,
                 records = rows.keys.sorted().associateWith { key ->
                     rows.getValue(key).let {
@@ -359,19 +449,6 @@ class LibrarySync(
                 },
             ),
         ).encodeToByteArray()
-        val name = nameOf(head) + ".json"
-        // Known to have arrived, not only listed. It may have been cut short.
-        if (ownHeads.firstOrNull()?.substringAfter('-') == name && setting(HEAD_SENT) == name) return toSend.size to tooLarge
-
-        folder.makeFolder("$ROOT/devices/$me")
-        // Taken before it is used. A number cut off halfway is lost, never used twice.
-        val number = number() + 1
-        put(NUMBER, number.toString())
-        folder.put("$ROOT/devices/$me/${number.toString().padStart(10, '0')}-$name", head)
-        put(HEAD_SENT, name)
-        // The one before stays for a device that is reading it now.
-        ownHeads.drop(1).forEach { folder.delete("$ROOT/devices/$me/$it") }
-        return toSend.size to tooLarge
     }
 
     /**
@@ -381,7 +458,7 @@ class LibrarySync(
      * without its picture is worth having, so a missing one does not hold up the rest.
      */
     private suspend fun sendPictures(
-        folder: SyncFolder, library: Map<String, String>, isNew: (key: String) -> Boolean,
+        folder: SyncFolder, library: Map<String, String>, doubted: Collection<String>, isNew: (key: String) -> Boolean,
     ): Pair<Int, Set<String>> {
         val named = library.mapNotNull { (key, text) -> SyncRecords.pictureIn(key, text)?.let { it.name to isNew(key) } }
         val wanted = named.map { it.first }.toSet()
@@ -393,6 +470,7 @@ class LibrarySync(
         val there = folder.list("$ROOT/pictures").orEmpty()
             .filter { if (it.size == null) it.name !in unsent else it.size == sizeIn(it.name) }
             .mapTo(mutableSetOf()) { it.name }
+            .apply { removeAll(doubted.toSet()) }
         (wanted - there).forEach { name ->
             val bytes = pathWith(name)?.let(pictures::read) ?: return@forEach
             try {
@@ -432,13 +510,48 @@ class LibrarySync(
      * Writes, and believes it only once it has been read back.
      *
      * A file that is already there whole is left alone. A listing may have missed it, and sending
-     * it again over a bad connection could cut short the only good one.
+     * it again over a bad connection could cut short the only good one. A read can come back wrong
+     * once, so it takes two to decide. A write that fails leaves the file in doubt until one works.
      */
     private suspend fun SyncFolder.put(path: String, bytes: ByteArray) {
-        if (read(path)?.contentEquals(bytes) == true) return
+        val name = path.substringAfterLast('/')
+        repeat(2) { if (read(path)?.contentEquals(bytes) == true) { doubt(name, false); return } }
+        doubt(name, true)
         write(path, bytes)
         if (read(path)?.contentEquals(bytes) != true) throw SyncException(SyncProblem.DAMAGED, "did not read back")
+        doubt(name, false)
     }
+
+    /** Files this device failed to write. Until one is written whole it is not counted as there. */
+    private fun doubts(): Set<String> = named(DOUBTED)
+
+    private fun doubt(name: String, doubted: Boolean) = change(DOUBTED, name, doubted)
+
+    /** Files this device could not read. Others are told, in case they have what was in them. */
+    private fun noteBroken(name: String, broken: Boolean) = change(BROKEN, name, broken)
+
+    /** The time of the exchange under way, for noting when something was noted. */
+    private var noted = 0L
+
+    private fun notes(setting: String): Map<String, Long> =
+        setting(setting)?.let { runCatching { json.decodeFromString(NOTES, it) }.getOrNull() }.orEmpty()
+
+    private fun named(setting: String): Set<String> = notes(setting).keys
+
+    /**
+     * Names whose file was gone or replaced never come up again to be cleared, so a note lasts a
+     * month from the last time it was true, and the oldest go first when there are too many.
+     */
+    private fun change(setting: String, name: String, there: Boolean) {
+        val now = notes(setting)
+        val next = (if (there) now - name + (name to noted) else now - name)
+            .filterValues { noted - it <= NOTE_LASTS }
+            .entries.sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
+            .take(MOST_NAMES).associate { it.key to it.value }
+        if (next != now) put(setting, json.encodeToString(NOTES, next))
+    }
+
+    private fun library(): String = setting(LIBRARY).orEmpty()
 
     /** The file if it is there and is what its name says, or null. */
     private suspend fun SyncFolder.verified(path: String, name: String): ByteArray? =
@@ -473,7 +586,7 @@ class LibrarySync(
         }
     }
 
-    private fun rows(): Map<String, Row> = sync.syncRecords().executeAsList().associate {
+    private fun rows(): Map<String, Row> = sync.syncRecords(library()).executeAsList().associate {
         it.key to Row(
             hash = it.hash, bundle = it.bundle, vector = json.decodeFromString(VECTOR, it.vector),
             used = json.decodeFromString(VECTOR, it.used), gone = json.decodeFromString(VECTOR, it.gone),
@@ -483,7 +596,7 @@ class LibrarySync(
     }
 
     private fun save(key: String, row: Row) = sync.putSyncRecord(
-        key, row.hash, row.local, row.taken, row.bundle, json.encodeToString(VECTOR, row.vector),
+        library(), key, row.hash, row.local, row.taken, row.bundle, json.encodeToString(VECTOR, row.vector),
         json.encodeToString(VECTOR, row.used), json.encodeToString(VECTOR, row.gone), json.encodeToString(VECTOR, row.goneUsed), row.at,
     )
 
@@ -513,6 +626,14 @@ class LibrarySync(
         const val DEVICE_ID = "sync_device"
         const val NUMBER = "sync_number"
         const val HEAD_SENT = "sync_head"
+        const val HEAD_PAGES = "sync_head_pages"
+        const val DOUBTED = "sync_doubted"
+        const val BROKEN = "sync_broken"
+        /** Enough to name every file of one bad day, and not so many that the list itself grows. */
+        const val MOST_NAMES = 500
+        const val NOTE_LASTS = 30L * 24 * 60 * 60 * 1000
+        /** Records to a page. Pages come out at about 130 KB, far under the 1 MB some servers allow. */
+        const val PAGE_RECORDS = 1000
         const val LAST = "sync_last"
         /** In characters. Well under the 1 MB many servers stop at, accents and all. */
         const val BUNDLE_SIZE = 250_000
@@ -522,6 +643,9 @@ class LibrarySync(
         val HEAD = Regex("[0-9]{10}-[0-9a-f]{64}-[0-9]+\\.json")
         val BUNDLE_NAME = Regex("[0-9a-f]{64}-[0-9]+\\.json")
         val PICTURE_NAME = Regex("[0-9a-f]{64}-[0-9]+")
+        val PAGE_NAME = Regex("p-[0-9a-f]{64}-[0-9]+\\.json")
+        val NAMES = ListSerializer(String.serializer())
+        val NOTES = MapSerializer(String.serializer(), Long.serializer())
         val BUNDLE = MapSerializer(String.serializer(), String.serializer())
         val VECTOR = MapSerializer(String.serializer(), Int.serializer())
     }

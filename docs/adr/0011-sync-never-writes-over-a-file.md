@@ -20,10 +20,12 @@ person's edit disappears and nobody is told.
   otherwise win every time.
 - Two edits keep both. The more recently changed one stays and the other becomes a copy beside
   it, which is what restoring an Export File does too. An edit beats a deletion.
-- A deletion only covers what the deleting device had heard of. If someone cooked the recipe or
-  added a line to the list on another phone in the meantime, it stays, together with its cooking
-  record, its Timeline and the lists it was on. Whatever order the phones sync in, they come out
-  the same.
+- A deletion only covers what the deleting device had in front of it. If someone cooked the
+  recipe or added a line to the list on another phone, and that had not arrived, it stays,
+  together with its cooking record, its Timeline and the lists it was on. Whatever order the
+  phones sync in, they come out the same.
+- A version that could not be sent, such as a photo the server refused as too large, counts for
+  nothing elsewhere. Otherwise an older version on another phone would pass for a newer one.
 - A recipe travels as several pieces: its words, its tags, where it is filed, and each picture.
   Tagging it on one phone while rewriting a step on another is then not a clash, and makes no
   copy.
@@ -32,6 +34,12 @@ person's edit disappears and nobody is told.
 - Deletions have to be written down, and those notes stay for good.
 - Old files stay in the folder. A deleted recipe's text remains on the NAS. Clearing it safely
   needs every device to have seen the change, and one may be in a drawer.
+- What a device knows is written in pages of about a thousand records, beside a short list of
+  them. Some servers refuse anything over 1 MB, a library of 2,000 recipes came to 893 KB in one
+  file, and deletions are kept for good, so one file would stop working one day.
+- A file that a device failed to write, or that another device could not read, is sent again by
+  whoever has what was in it. A server that does not report file sizes cannot show a file cut
+  short any other way.
 - The same files would work in a folder that Syncthing or Nextcloud carries between devices.
   Only the WebDAV half of it is built.
 

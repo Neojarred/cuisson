@@ -28,6 +28,13 @@ internal fun Vector.isWithin(other: Vector): Boolean = all { (device, count) -> 
 internal fun Vector.with(other: Vector): Vector =
     (keys + other.keys).associateWith { maxOf(this[it] ?: 0, other[it] ?: 0) }
 
+/** Counts added up, as for several records each done by somebody. */
+internal fun Vector.added(other: Vector): Vector = (keys + other.keys).associateWith { (this[it] ?: 0) + (other[it] ?: 0) }
+
+/** Counts taken away, never below nothing. */
+internal fun Vector.less(other: Vector): Vector =
+    mapValues { (device, count) -> (count - (other[device] ?: 0)).coerceAtLeast(0) }.filterValues { it > 0 }
+
 internal fun Vector.bumpedBy(device: String): Vector = this + (device to (this[device] ?: 0) + 1)
 
 /**

@@ -85,6 +85,17 @@ internal fun merge(
         incomplete = true
     }
 
+    val children by lazy { before.keys.flatMap { child -> SyncRecords.parentsOf(child).map { it to child } }.groupBy({ it.first }, { it.second }) }
+
+    /**
+     * What other devices did with [key] that never reached this library. Asked when [key] has just
+     * been deleted here, which took everything hanging off it out of the library too, so what was
+     * there is what the last exchange left there.
+     */
+    fun unseenUses(key: String): Vector = children[key].orEmpty()
+        .mapNotNull { before[it]?.takeIf { row -> !row.deleted && row.local == "" }?.vector }
+        .fold(emptyMap<String, Int>()) { all, vector -> all.added(vector) }
+
     // What the user changed here since the last time.
     (library.keys + before.keys).forEach { key ->
         val text = library[key]
@@ -101,8 +112,12 @@ internal fun merge(
                 return@forEach
             }
             current == "" -> {
-                // Not deleted when it only went out of sight with what it hangs off.
-                val seen = if (parentGone) row else row.copy(gone = row.vector.with(row.gone), goneUsed = row.used.with(row.goneUsed))
+                // Not deleted when it only went out of sight with what it hangs off. A deletion
+                // covers the uses whose records are here, and not those only heard of.
+                val seen = if (parentGone) row else row.copy(
+                    gone = row.vector.with(row.gone),
+                    goneUsed = row.used.less(unseenUses(key)).with(row.goneUsed),
+                )
                 rows[key] = seen.copy(hash = if (row.bundle == null) "" else row.hash, taken = "", local = "")
                 return@forEach
             }
@@ -117,6 +132,11 @@ internal fun merge(
         }
     }
 
+    // As things stood before anybody else was heard, for what has to be heard again.
+    val ownRows = rows.toMap()
+    val madeHere = mutableMapOf<String, String>()
+    val copied = mutableSetOf<String>()
+
     heads.forEach { (device, theirs) ->
         theirs.forEach theirs@{ (key, other) ->
             val mine = rows[key]
@@ -125,12 +145,14 @@ internal fun merge(
                 return@theirs
             }
             val order = other.vector.comparedTo(mine.vector)
-            // Everything but the contents simply adds up.
-            val both = mine.copy(
-                vector = mine.vector.with(other.vector), used = mine.used.with(other.used),
-                gone = mine.gone.with(other.gone), goneUsed = mine.goneUsed.with(other.goneUsed),
-                at = maxOf(mine.at, other.at),
+            // Uses and deletions simply add up. Changes add up only between versions that can be
+            // read: a version nobody can have says nothing about the others.
+            fun Row.plus(from: Row, changes: Boolean) = copy(
+                vector = if (changes) vector.with(from.vector) else vector,
+                used = used.with(from.used), gone = gone.with(from.gone), goneUsed = goneUsed.with(from.goneUsed),
+                at = if (changes) maxOf(at, from.at) else at,
             )
+            val both = mine.plus(other, changes = true)
             fun theirs() = both.copy(hash = other.hash, bundle = other.bundle)
 
             val result: Row? = when {
@@ -138,8 +160,8 @@ internal fun merge(
                 mine.hash == other.hash -> both.copy(
                     bundle = listOfNotNull(mine.bundle, other.bundle).let { files -> files.firstOrNull(isWhole) ?: files.firstOrNull() }
                 )
-                other.hash == "" -> both
-                mine.hash == "" -> theirs()
+                other.hash == "" -> mine.plus(other, changes = false)
+                mine.hash == "" -> other.copy(taken = mine.taken, local = mine.local).plus(mine, changes = false)
                 order == Order.BEFORE -> both.copy(at = mine.at)
                 // Something is in the library to be replaced, so not before the new text is here.
                 order == Order.AFTER ->
@@ -147,6 +169,8 @@ internal fun merge(
                 // Nobody will see it, or nobody here can read it. Either will do, the same everywhere.
                 both.deleted || key.substringBefore('/') !in SyncRecords.KNOWN ->
                     if (maxOf(mine, other, compareBy({ it.at }, { it.hash })) === mine) both else theirs()
+                // Settled once the editor is closed, so that no copy is made of what it replaces.
+                beingEdited(key) -> null
                 else -> {
                     val ours = if (mine.local == mine.hash) library[key] else textOf(mine)
                     val others = textOf(other)
@@ -164,14 +188,17 @@ internal fun merge(
                                 (beside + ("${SyncRecords.RECIPE}/${copy.id}" to text)).forEach { (copyKey, copyText) ->
                                     val copyHash = recordHash(copyText)
                                     made[copyHash] = copyText
-                                    rows[copyKey] = Row(copyHash, null, mapOf(me to 1), at = minOf(mine.at, other.at))
+                                    // Named after the copy, so that every device making it makes the same one,
+                                    // and a deletion or an edit of it anywhere covers them all.
+                                    rows[copyKey] = Row(copyHash, null, mapOf(copy.id to 1), at = minOf(mine.at, other.at))
+                                    copied += copyKey
                                 }
                             }
                         }
                         both.copy(
                             hash = hash,
                             bundle = when (hash) { mine.hash -> mine.bundle; other.hash -> other.bundle; else -> null },
-                        )
+                        ).also { if (it.bundle == null) madeHere[key] = device }
                     }
                 }
             }
@@ -209,6 +236,15 @@ internal fun merge(
                 takes[key] = text
                 present += key
             }
+    }
+    // A version made here by settling a clash exists nowhere else. If it could not go into the
+    // library, it is not kept as agreed: whatever said otherwise is heard again later instead.
+    madeHere.keys.filter { key ->
+        // A version deleted since is settled for good: there is nothing left to write.
+        key !in takes && rows[key]?.deleted == false && library[key]?.let(::recordHash) != rows[key]?.hash && key !in copied
+    }.forEach { key ->
+        ownRows[key]?.let { rows[key] = it } ?: rows.remove(key)
+        heads.filter { (_, theirs) -> key in theirs }.forEach { unfinished += it.first }
     }
     return Merged(rows, takes, drops.reversed(), needs, pictures, unfinished, incomplete || unfinished.isNotEmpty(), copies, more)
 }

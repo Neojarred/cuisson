@@ -140,6 +140,9 @@ internal class Device(val name: String) {
         editing = null
     }
 
+    /** What this device knows of the records of the library it is in. */
+    fun syncRows() = database.syncQueries.syncRecords(database.settingsQueries.selectSetting("sync_library").executeAsOneOrNull().orEmpty())
+
     fun joins(folder: SyncFolder) = apply { runBlocking { sync.connect(folder) } }
     fun syncs(folder: SyncFolder, receive: Boolean = true) = runBlocking { sync.sync(folder, 1, receive) }
     fun titles() = recipes.all().map { it.title }.sorted()

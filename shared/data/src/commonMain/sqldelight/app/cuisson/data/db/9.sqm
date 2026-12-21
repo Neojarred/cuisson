@@ -2,13 +2,15 @@
 --
 -- Sync with a folder the user owns. Nothing here is part of the library.
 
--- What this device knows of each record, its own and everybody else's.
+-- What this device knows of each record, its own and everybody else's, for each library it has
+-- been part of. Going back to one goes on from where it was left.
 --
 -- hash is the version agreed on. taken_hash is the version last written into the library here,
 -- and differs while the agreed one has not arrived or has nowhere to go. local_hash is what the
 -- library held right after that, so anything else found there later was changed by the user.
 CREATE TABLE sync_record (
-    key                 TEXT    NOT NULL PRIMARY KEY,
+    library             TEXT    NOT NULL,
+    key                 TEXT    NOT NULL,
     hash                TEXT    NOT NULL,
     local_hash          TEXT    NOT NULL,
     taken_hash          TEXT    NOT NULL,
@@ -17,13 +19,17 @@ CREATE TABLE sync_record (
     used                TEXT    NOT NULL,
     gone                TEXT    NOT NULL,
     gone_used           TEXT    NOT NULL,
-    changed_at          INTEGER NOT NULL DEFAULT 0
+    changed_at          INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (library, key)
 );
 
--- The newest word from each other device that has been taken in whole.
+-- The newest word from each other device that has been taken in whole, and the pages it was in.
 CREATE TABLE sync_seen (
-    device              TEXT    NOT NULL PRIMARY KEY,
-    head                TEXT    NOT NULL
+    library             TEXT    NOT NULL,
+    device              TEXT    NOT NULL,
+    head                TEXT    NOT NULL,
+    pages               TEXT    NOT NULL,
+    PRIMARY KEY (library, device)
 );
 
 -- Pictures are hashed once. The stamp says whether the file is still the one that was hashed.

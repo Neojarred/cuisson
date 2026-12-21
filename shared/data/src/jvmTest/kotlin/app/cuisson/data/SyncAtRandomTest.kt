@@ -110,16 +110,16 @@ class SyncAtRandomTest {
             folder.files.keys == before && reports.all { it.received == 0 && it.sent == 0 && !it.incomplete }
         }
         if (!quiet) return listOf("never settled") + devices.flatMap { d ->
-            val rows = d.database.syncQueries.syncRecords().executeAsList()
+            val rows = d.syncRows().executeAsList()
             rows.filter { it.hash != it.taken_hash }.map { row ->
                 val others = devices.joinToString { o ->
-                    "${o.name} " + o.database.syncQueries.syncRecords().executeAsList().firstOrNull { it.key == row.key }
+                    "${o.name} " + o.syncRows().executeAsList().firstOrNull { it.key == row.key }
                 }
                 "stuck on ${row.key} at ${d.name}, file there: ${folder.files.containsKey("cuisson-sync/bundles/${row.bundle}")}, $others"
             }
         }
         val first = devices.first(); val all = devices.map { it.everything() }
-        all.drop(1).forEach { o -> (all[0].keys + o.keys).filter { all[0][it] != o[it] }.forEach { wrong += "$it differs: ${all[0][it]} and ${o[it]}. " + devices.joinToString { d -> "${d.name} knows ${d.database.syncQueries.syncRecords().executeAsList().firstOrNull { r -> r.key == it }}, has heard ${d.database.syncQueries.syncSeen().executeAsList()}" } + " folder ${folder.files.filterKeys { f -> "/devices/" in f }.map { (f, b) -> f.substringAfter("/devices/") + " holds ${b.size}" }}" } }
+        all.drop(1).forEach { o -> (all[0].keys + o.keys).filter { all[0][it] != o[it] }.forEach { wrong += "$it differs: ${all[0][it]} and ${o[it]}. " + devices.joinToString { d -> "${d.name} knows ${d.syncRows().executeAsList().firstOrNull { r -> r.key == it }}, has heard ${d.database.syncQueries.syncSeen(d.database.settingsQueries.selectSetting("sync_library").executeAsOneOrNull().orEmpty()).executeAsList()}" } + " folder ${folder.files.filterKeys { f -> "/devices/" in f }.map { (f, b) -> f.substringAfter("/devices/") + " holds ${b.size}" }}" } }
         val left = first.recipes.all()
         val lost = written - gone - left.flatMap { wordsIn(it) }.toSet()
         if (lost.isNotEmpty()) wrong += "words lost: $lost"

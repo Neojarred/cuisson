@@ -10,6 +10,7 @@ import app.cuisson.domain.Source
 import app.cuisson.domain.SourceKind
 import app.cuisson.domain.Step
 import app.cuisson.domain.Timings
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -188,6 +189,151 @@ class SyncReviewTest {
         settle(a, b)
         assertEquals("k1-ch", a.recipes.find(r1)!!.chapterId)
         assertSameKeys()
+    }
+
+    @Test
+    fun `a file that could not be read is forgotten a month after it stopped mattering`() {
+        a.recipes.save(rec("r1", "Soup")); a.syncs(folder)
+        val page = folder.files.keys.single { "/p-" in it }
+        folder.files[page] = folder.files.getValue(page).copyOf(10)
+        runBlocking { b.sync.sync(folder, 1) }
+        fun noted() = b.database.settingsQueries.selectSetting("sync_broken").executeAsOneOrNull().orEmpty()
+        assertTrue(page.substringAfterLast('/') in noted())
+        // Replaced by a new page, so the damaged one is never read again to clear it.
+        a.recipes.save(rec("r2", "Stew")); a.syncs(folder); a.recipes.save(rec("r3", "Pie")); a.syncs(folder)
+        val month = 31L * 24 * 60 * 60 * 1000
+        runBlocking { b.sync.sync(folder, month) }
+        assertTrue(page.substringAfterLast('/') !in noted(), noted())
+        assertEquals(listOf("Pie", "Soup", "Stew"), b.titles())
+    }
+
+    @Test
+    fun `an edit made while the newer words cannot be read is not lost`() {
+        a.recipes.save(rec("r1", "Soup")); settle(a, b)
+        val earlier = bundles
+        a.edits("r1", 10) { it.copy(title = "Apple soup") }; a.syncs(folder)
+        val newer = (bundles - earlier).single()
+        val away = folder.files.remove(newer)!!
+        assertTrue(b.syncs(folder).incomplete)
+        b.edits("r1", 20) { it.copy(title = "Pear soup") }; b.syncs(folder)
+        folder.files[newer] = away
+        settle(a, b)
+        assertTrue(a.titles().any { "Apple" in it }, "${a.titles()}")
+        assertSameKeys()
+    }
+
+    @Test
+    fun `the same edit made on two phones is one copy`() {
+        val x = named('1'); val y = named('2'); val z = named('3')
+        x.recipes.save(rec("r1", "Pie")); settle(x, y, z)
+        y.edits("r1", 10) { it.copy(title = "Apple pie") }; y.syncs(folder)
+        folder.hidden = { "/devices/2222" in it }
+        x.edits("r1", 10) { it.copy(title = "Apple pie") }; x.syncs(folder)
+        folder.hidden = { false }
+        z.edits("r1", 20) { it.copy(title = "Pear pie") }
+        assertEquals(1, z.syncs(folder).copies)
+        settle(x, y, z)
+        assertEquals(listOf("Apple pie (copy)", "Pear pie"), z.titles())
+    }
+
+    @Test
+    fun `a folder with two markers goes on with the one this phone was using`() {
+        val low = "0".repeat(32); val high = "f".repeat(32)
+        val first = FakeFolder(); val second = FakeFolder()
+        first.files["cuisson-sync/library-1-$low"] = low.encodeToByteArray()
+        second.files["cuisson-sync/library-1-$high"] = high.encodeToByteArray()
+        val p = Device("p").joins(first)
+        p.recipes.save(rec("r9", "Old")); p.syncs(first)
+        val q = Device("q").joins(second); p.joins(second)
+        p.recipes.save(rec("r1", "Soup")); settle(p, q, f = second)
+        q.recipes.delete(r1); q.syncs(second)
+        // The other library's marker turns up beside it, as when two folders are put together.
+        second.files["cuisson-sync/library-1-$low"] = low.encodeToByteArray()
+        p.joins(second)
+        settle(p, q, f = second)
+        assertEquals(listOf("Old"), p.titles())
+    }
+
+    @Test
+    fun `tags settled while their recipe waits arrive in the same sync`() {
+        val x1 = named('1'); val x2 = named('9')
+        x1.recipes.save(rec("r1", "Soup")); repeat(6) { x1.recipes.save(rec("p$it", "Stew $it")) }
+        settle(x1, x2)
+        x1.recipes.setTags(r1, listOf("a"), 5); x2.recipes.setTags(r1, listOf("b"), 6)
+        folder.hidden = { "/devices/9999" in it }; x1.syncs(folder)
+        folder.hidden = { "/devices/1111" in it }; x2.syncs(folder)
+        folder.hidden = { false }
+        val d = named('5'); d.sync.atOnce = { 1 }
+        assertEquals(false, d.syncs(folder).incomplete)
+        assertEquals(listOf("a", "b"), d.recipes.tagsOf(r1).sorted())
+    }
+
+    @Test
+    fun `tags settled on a phone that could not read their recipe are kept when the others never come back`() {
+        val x1 = named('1'); val x2 = named('9')
+        x1.recipes.save(rec("r1", "Soup")); x1.syncs(folder)
+        val recipeFile = bundles.single()
+        x2.syncs(folder)
+        x1.recipes.setTags(r1, listOf("a"), 5); x2.recipes.setTags(r1, listOf("b"), 6)
+        folder.hidden = { "/devices/9999" in it }; x1.syncs(folder)
+        folder.hidden = { "/devices/1111" in it }; x2.syncs(folder)
+        folder.hidden = { false }
+        // Neither phone syncs again. Only the third can bring the two together.
+        val c = named('5')
+        val away = folder.files.remove(recipeFile)!!
+        assertTrue(c.syncs(folder).incomplete)
+        folder.files[recipeFile] = away
+        settle(c)
+        assertEquals(listOf("a", "b"), c.recipes.tagsOf(r1).sorted())
+        val later = named('7'); settle(later)
+        assertEquals(listOf("a", "b"), later.recipes.tagsOf(r1).sorted())
+    }
+
+    /** Reads one file wrong, once. */
+    private class Misreading(val inner: FakeFolder) : SyncFolder by inner {
+        var path: String? = null
+        override suspend fun read(path: String): ByteArray? {
+            val bytes = inner.read(path)
+            if (path == this.path && bytes != null) { this.path = null; return bytes.copyOf().also { it[0] = (it[0] + 1).toByte() } }
+            return bytes
+        }
+    }
+
+    @Test
+    fun `one wrong read is no reason to write a file again`() {
+        val misreading = Misreading(folder)
+        val p = Device("p").joins(misreading)
+        p.recipes.save(rec("r1", "Soup")); p.syncs(misreading)
+        val only = bundles.single()
+        // Missing from the listing, so it is sent again, and the first look at it comes back wrong.
+        folder.hidden = { it == only }; misreading.path = only
+        p.syncs(misreading)
+        assertEquals(1, folder.writes.count { it == only })
+    }
+
+    @Test
+    fun `every list left in the folder can be read whole`() {
+        a.recipes.save(rec("r1", "Soup")); a.syncs(folder)
+        a.edits("r1", 5) { it.copy(title = "Better soup") }; a.syncs(folder)
+        a.edits("r1", 6) { it.copy(title = "Best soup") }; a.syncs(folder)
+        val heads = folder.files.filterKeys { Regex("/devices/[0-9a-f]{32}/[0-9]{10}-").containsMatchIn(it) }
+        assertEquals(2, heads.size)
+        heads.forEach { (path, bytes) ->
+            val head = SyncRecords.JSON.decodeFromString(SyncHead.serializer(), bytes.decodeToString())
+            head.pages.forEach { page -> assertTrue("${path.substringBeforeLast('/')}/$page" in folder.files, "$page of $path") }
+        }
+    }
+
+    @Test
+    fun `a list this version cannot read does not stop the others`() {
+        a.recipes.save(rec("r1", "Soup")); a.syncs(folder)
+        val stranger = "e".repeat(32)
+        val junk = "{\"format\":1,\"something\":\"else\"}".encodeToByteArray()
+        runBlocking { folder.makeFolder("cuisson-sync/devices/$stranger") }
+        folder.files["cuisson-sync/devices/$stranger/0000000001-${Sha256.hex(junk)}-${junk.size}.json"] = junk
+        val report = b.syncs(folder)
+        assertTrue(report.incomplete)
+        assertEquals(listOf("Soup"), b.titles())
     }
 
     @Test
