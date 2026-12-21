@@ -64,6 +64,69 @@ fun resolveIngredient(
     return learnedFrom(item, alternatives)
 }
 
+/**
+ * The keys an ingredient line's item could be naming, by the same rules [resolveIngredient]
+ * uses: each alternative, with its leading amount, preparation words, size, quality and brand
+ * taken away step by step. "1 sheet of puff pastry, thawed" can name "puff pastry".
+ */
+fun itemKeys(item: String): Set<String> {
+    // "1 recette de pâte brisée", "1 batch pizza dough", "2 c. à soupe de pesto": the words in
+    // front say how much of the thing, and are not its name.
+    val bare = fold(item).replace(HOW_MUCH_OF, "")
+    return listOf(item, bare).distinct()
+        .flatMap { splitAlternatives(cutTail(tokenise(it))) }
+        .flatMap { variantsOf(it) }
+        .map { ingredientKey(it.joinToString(" ") { token -> token.text }) }
+        .filter { it.isNotEmpty() }
+        .toSet()
+}
+
+private val HOW_MUCH_OF = Regex(
+    """^\s*(c\.?\s*a\s*(s|c|soupe|cafe)\.?|cuilleres?\s+a\s+(soupe|cafe)|recipes?|batch(es)?|recettes?|rouleaux?|portions?)""" +
+        """\s+(of\s+|de\s+|d')?"""
+)
+
+/**
+ * Whether a line says to buy the thing rather than make it: "du commerce", "store-bought",
+ * "ready-made". Such a line never stands for the user's own recipe of the same name.
+ */
+fun saysBought(line: String): Boolean {
+    val words = " " + fold(line).replace(Regex("""[^a-z0-9]+"""), " ") + " "
+    return BOUGHT.any { " $it " in words }
+}
+
+private val BOUGHT = listOf(
+    "store bought", "storebought", "shop bought", "ready made", "readymade", "premade",
+    "pre made", "du commerce", "tout pret", "toute prete", "tout prets", "toutes pretes",
+    "prete a l emploi", "pret a l emploi", "industrielle", "industriel", "bought",
+    // A jar of pesto or a tin of tomato sauce was bought, whatever the user can make.
+    "jar", "jars", "pot", "pots", "bocal", "bocaux", "conserve", "boite", "boites", "can",
+    "cans", "tin", "tins", "packet", "paquet", "sachet", "brick",
+)
+
+/**
+ * The keys a recipe's title is known by when a line names it: as written, and without
+ * quality words and brands, so "Pâte brisée maison" is still "pâte brisée".
+ *
+ * Never split at "and" or "or", or "Fish and chips" would claim every line of fish, and never
+ * stripped of its first word, or "Grosse salade" would claim a lettuce.
+ */
+fun titleKeys(title: String): Set<String> {
+    val tokens = tokenise(title)
+    val plain = withoutBrands(tokens).filterNot { it.folded.trim('.', '!') in TITLE_PRAISE }
+    return listOf(tokens, plain)
+        .map { ingredientKey(it.joinToString(" ") { token -> token.text }) }
+        .filter { it.isNotEmpty() }
+        .toSet()
+}
+
+/**
+ * Words a title can lose and still name the same thing. Only praise: "Roasted garlic", "Grosse
+ * salade" and "Fresh pasta" are dishes of their own, and losing a word would make them claim
+ * every garlic, lettuce or pasta line.
+ */
+private val TITLE_PRAISE = setOf("maison", "homemade", "facile", "easy", "rapide", "quick")
+
 private fun resolved(id: String, key: String): Resolution {
     val ingredient = IngredientCatalogue.find(id)
     if (ingredient != null) {

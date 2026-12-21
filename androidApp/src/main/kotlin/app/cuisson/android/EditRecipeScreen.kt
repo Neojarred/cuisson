@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.cuisson.data.RecipeLinks
 import app.cuisson.domain.IngredientLine
 import app.cuisson.domain.Recipe
 import app.cuisson.domain.Servings
@@ -57,6 +58,8 @@ fun EditRecipeScreen(
     onSave: (Recipe) -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
+    /** Which lines stand for another recipe, so the user can say no to one. */
+    links: RecipeLinks? = null,
 ) {
     var title by rememberSaveable(recipe.id) { mutableStateOf(recipe.title) }
     var servings by rememberSaveable(recipe.id) {
@@ -75,7 +78,7 @@ fun EditRecipeScreen(
         mutableStateListOf<EditableLine>().apply {
             addAll(
                 recipe.ingredients.map {
-                    EditableLine(it.rawText, it.text, it.groupLabel.orEmpty())
+                    EditableLine(it.rawText, it.text, it.groupLabel.orEmpty(), it.notLinkedTo)
                 }
             )
         }
@@ -104,6 +107,7 @@ fun EditRecipeScreen(
                         rawText = line.source ?: line.text,
                         amendment = line.amendmentOrNull(),
                         groupLabel = line.section.trim().ifBlank { null },
+                        notLinkedTo = line.notLinkedTo,
                     )
                 },
                 steps = steps.usable().mapIndexed { index, line ->
@@ -184,6 +188,11 @@ fun EditRecipeScreen(
             }
 
             itemsIndexed(ingredients) { index, line ->
+                // Read from the words as they are being typed, so a line comes to stand for a
+                // recipe the moment it names one.
+                val typed = IngredientLine("", 0, line.text, notLinkedTo = line.notLinkedTo)
+                val named = links?.namedBy(recipe, typed)
+                val refused = named != null && links.target(recipe, typed) == null
                 LineEditor(
                     line = line,
                     lines = ingredients,
@@ -191,6 +200,14 @@ fun EditRecipeScreen(
                     placeholder = words.ingredient,
                     sectionable = true,
                 )
+                if (named != null) {
+                    LinkRow(
+                        text = if (refused) words.doesNotStandFor(named.title) else words.standsFor(named.title),
+                        action = if (refused) words.linkAgain else words.notThisRecipe,
+                    ) {
+                        ingredients[index] = line.copy(notLinkedTo = if (refused) null else links.refusal(recipe, typed))
+                    }
+                }
             }
 
             item {
@@ -273,6 +290,8 @@ private data class EditableLine(
     val source: String?,
     val text: String,
     val section: String,
+    /** The recipe the user said this line does not stand for. */
+    val notLinkedTo: String? = null,
 ) {
     fun amendmentOrNull(): String? = text.trim().takeIf { it != source && source != null }
 
@@ -281,10 +300,10 @@ private data class EditableLine(
 
 /** Half an hour of retyping a recipe must not be lost to turning the phone. */
 private val LINES = listSaver<SnapshotStateList<EditableLine>, String?>(
-    save = { lines -> lines.flatMap { listOf(it.source, it.text, it.section) } },
+    save = { lines -> lines.flatMap { listOf(it.source, it.text, it.section, it.notLinkedTo) } },
     restore = { flat ->
         mutableStateListOf<EditableLine>().apply {
-            flat.chunked(3).forEach { add(EditableLine(it[0], it[1].orEmpty(), it[2].orEmpty())) }
+            flat.chunked(4).forEach { add(EditableLine(it[0], it[1].orEmpty(), it[2].orEmpty(), it[3])) }
         }
     },
 )
@@ -359,6 +378,20 @@ private fun RevertRow(original: String, onRevert: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         SmallAction(words.revert, onClick = onRevert)
+    }
+}
+
+/** Under a line that names one of the user's recipes: which one, and a way to say no or yes again. */
+@Composable
+private fun LinkRow(text: String, action: String, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        SmallAction(action, onClick = onClick)
     }
 }
 

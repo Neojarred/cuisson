@@ -27,6 +27,12 @@ data class IngredientLine(
     val optional: Boolean = false,
     val canonicalItemId: String? = null,
     val parseConfidence: Float = 0f,
+    /**
+     * The name of a recipe the user said this line does not stand for, as in "I buy my pâte
+     * brisée". Cuisson works out Recipe Links every time it reads a recipe and stores none of
+     * them, so this is the only part of a link that is ever written down.
+     */
+    val notLinkedTo: String? = null,
 ) {
     /** The line as the reader should see it: their wording if they gave one. */
     val text: String get() = amendment ?: rawText

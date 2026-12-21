@@ -1,5 +1,9 @@
 package app.cuisson.android
 
+import androidx.lifecycle.lifecycleScope
+import app.cuisson.data.RecipeLinks
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -22,6 +26,7 @@ import java.util.UUID
 class CookModeActivity : ComponentActivity() {
 
     private var recipe by mutableStateOf<Recipe?>(null)
+    private var links by mutableStateOf<RecipeLinks?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,6 +35,9 @@ class CookModeActivity : ComponentActivity() {
         val repository = Cuisson.repository(this)
         val measures = Cuisson.settings(this).measures()
         recipe = repository.find(id) ?: run { finish(); return }
+        val returnTo = intent?.getStringExtra(EXTRA_RETURN)
+        // Read away from the screen: it goes over every title in the library.
+        lifecycleScope.launch(Dispatchers.Default) { links = repository.links() }
 
         setContent {
             CuissonTheme {
@@ -38,6 +46,11 @@ class CookModeActivity : ComponentActivity() {
                         recipe = current,
                         factor = factor,
                         measures = measures,
+                        links = links,
+                        returnTo = returnTo,
+                        // A second Cook Mode on top of this one, so finishing it lands back on
+                        // the card that opened it.
+                        onOpenSubRecipe = { sub, batches -> start(this, sub.id, batches, returnTo = current.title) },
                         onFinish = { cooked ->
                             // Cooking from a saved recipe is what Read-Only Mode is for. It
                             // only cannot add to the record.
@@ -66,12 +79,14 @@ class CookModeActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_RECIPE = "recipe"
         private const val EXTRA_SCALE = "scale"
+        private const val EXTRA_RETURN = "returnTo"
 
-        fun start(context: Context, id: RecipeId, factor: Double = 1.0) {
+        fun start(context: Context, id: RecipeId, factor: Double = 1.0, returnTo: String? = null) {
             context.startActivity(
                 Intent(context, CookModeActivity::class.java)
                     .putExtra(EXTRA_RECIPE, id.value)
                     .putExtra(EXTRA_SCALE, factor)
+                    .apply { returnTo?.let { putExtra(EXTRA_RETURN, it) } }
             )
         }
     }

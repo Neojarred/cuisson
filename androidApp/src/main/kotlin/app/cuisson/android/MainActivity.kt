@@ -13,6 +13,7 @@ import app.cuisson.data.ExportProblem
 import app.cuisson.data.RestoreReport
 import app.cuisson.data.LibraryOrder
 import app.cuisson.data.LibrarySearch
+import app.cuisson.data.RecipeLinks
 import app.cuisson.data.SearchResult
 import app.cuisson.data.ordered
 import app.cuisson.data.recipeAsPage
@@ -37,7 +38,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +57,12 @@ private enum class Tab { Recipes, Cookbooks, Shopping }
 class MainActivity : ComponentActivity() {
 
     private var openId by mutableStateOf<RecipeId?>(null)
+
+    /** How many times its written amount the open recipe is shown at, when opened from inside another. */
+    private var opening by mutableStateOf<Double?>(null)
+
+    /** The recipes a Sub-recipe was opened from, each with the amount it was showing, nearest last. */
+    private var below by mutableStateOf(listOf<Pair<RecipeId, Double?>>())
     private var query by mutableStateOf("")
     private var tab by mutableStateOf(Tab.Recipes)
     private var openCookbookId by mutableStateOf<String?>(null)
@@ -150,6 +159,10 @@ class MainActivity : ComponentActivity() {
             openFrom(intent)
         } else {
             openId = savedInstanceState.getString(STATE_RECIPE)?.let(::RecipeId)
+            opening = savedInstanceState.getDouble(STATE_OPENING, Double.NaN).takeUnless { it.isNaN() }
+            below = savedInstanceState.getStringArrayList(STATE_BELOW).orEmpty().map { entry ->
+                RecipeId(entry.substringBefore(' ')) to entry.substringAfter(' ', "").toDoubleOrNull()
+            }
             openCookbookId = savedInstanceState.getString(STATE_COOKBOOK)
             query = savedInstanceState.getString(STATE_QUERY).orEmpty()
             inSettings = savedInstanceState.getBoolean(STATE_SETTINGS)
@@ -189,6 +202,18 @@ class MainActivity : ComponentActivity() {
                 val shelf by cookbooks.collectAsStateWithLifecycle(emptyList())
                 val lists by shoppingLists.collectAsStateWithLifecycle(emptyList())
                 val open = library.firstOrNull { it.id == openId }
+                // Worked out away from the screen: every title of the library goes through it.
+                val links by produceState(RecipeLinks.of(emptyList()), library) {
+                    value = withContext(Dispatchers.Default) { RecipeLinks.of(library) }
+                }
+                // Each recipe keeps its own place on the page, so a recipe opened from inside
+                // another starts at its top and Back returns to where the reader was.
+                val stateHolder = rememberSaveableStateHolder()
+                // A recipe deleted from under the reader leaves nothing to go back up to. Not
+                // before the library has loaded, or turning the phone would lose the way back.
+                LaunchedEffect(open == null, library.isEmpty()) {
+                    if (open == null && library.isNotEmpty()) { below = emptyList(); opening = null }
+                }
                 val openedCookbook = shelf.firstOrNull { it.id == openCookbookId }
 
                 val measures by measured.collectAsStateWithLifecycle(remember { settings.measures() })
@@ -263,6 +288,7 @@ class MainActivity : ComponentActivity() {
                     open != null && editing -> EditRecipeScreen(
                         // Read afresh, because sync may have changed it since the list was drawn.
                         recipe = remember(open.id) { repository.find(open.id) ?: open },
+                        links = links,
                         onSave = { edited ->
                             // What the editor does not show may have changed behind it, such as a
                             // picture that finished downloading.
@@ -284,7 +310,7 @@ class MainActivity : ComponentActivity() {
                         onCancel = { edit(null) },
                     )
 
-                    open != null -> {
+                    open != null -> { stateHolder.SaveableStateProvider(open.id.value) {
                         val record by remember(open.id) { repository.observeCookRecord(open.id) }
                             .collectAsStateWithLifecycle(CookRecord(0, null))
                         val events by remember(open.id) { repository.observeTimeline(open.id) }
@@ -363,9 +389,23 @@ class MainActivity : ComponentActivity() {
                                 shopping.addRecipe(id, open.id, servings, now)
                             }
                         },
-                        onBack = { openId = null },
+                        onBack = {
+                            val (parent, at) = below.lastOrNull() ?: (null to null)
+                            below = below.dropLast(1)
+                            openId = parent
+                            opening = at
+                        },
+                        opening = opening,
+                        linkOf = { line -> links.target(open, line) },
+                        onOpenSubRecipe = { sub, batches, servings ->
+                            val written = open.servings?.count
+                            val here = if (written != null && written > 0 && servings != null) servings / written else opening
+                            below = below + (open.id to here)
+                            openId = sub.id
+                            opening = batches
+                        },
                         )
-                    }
+                    } }
 
                     openedCookbook != null -> {
                         val cookbook = openedCookbook
@@ -649,6 +689,8 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == Intent.ACTION_VIEW) offered = intent.data
         val id = intent?.getStringExtra(EXTRA_OPEN_RECIPE) ?: return
         openId = RecipeId(id)
+        below = emptyList()
+        opening = null
         if (editing) edit(null)
     }
 
@@ -660,6 +702,8 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_RECIPE, openId?.value)
+        opening?.let { outState.putDouble(STATE_OPENING, it) }
+        outState.putStringArrayList(STATE_BELOW, ArrayList(below.map { (id, at) -> "${id.value} ${at ?: ""}" }))
         outState.putString(STATE_COOKBOOK, openCookbookId)
         outState.putString(STATE_QUERY, query)
         outState.putBoolean(STATE_EDITING, editing)
@@ -675,6 +719,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_RECIPE = "openRecipe"
 
         private const val STATE_RECIPE = "recipe"
+        private const val STATE_OPENING = "opening"
+        private const val STATE_BELOW = "below"
         private const val STATE_COOKBOOK = "cookbook"
         private const val STATE_QUERY = "query"
         private const val STATE_EDITING = "editing"

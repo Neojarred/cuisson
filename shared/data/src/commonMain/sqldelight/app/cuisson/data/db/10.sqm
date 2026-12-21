@@ -1,0 +1,6 @@
+-- Version 10 to version 11.
+--
+-- Recipes inside recipes. A line stands for a recipe whenever it names one, worked out on
+-- every read, so only the user's "not this recipe" is stored.
+
+ALTER TABLE ingredient_line ADD COLUMN not_linked_to TEXT;

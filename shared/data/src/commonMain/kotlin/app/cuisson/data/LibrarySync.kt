@@ -316,10 +316,12 @@ class LibrarySync(
         val merged = plan(news, library, fetched, held, me, now, receive, atOnce)
         val rows = merged.rows.toMutableMap()
 
-        merged.drops.forEach(records::drop)
-        merged.takes.forEach { (key, text) ->
-            records.take(key, text, rows.getValue(key).at) { need ->
-                fetched.pictures[need] ?: pathHolding(need) ?: pathWith(need.name)?.let(pictures::read)?.let { keep(need, it) }
+        records.keepingListsHonest({ merged.drops + merged.takes.keys }) {
+            merged.drops.forEach(records::drop)
+            merged.takes.forEach { (key, text) ->
+                records.take(key, text, rows.getValue(key).at) { need ->
+                    fetched.pictures[need] ?: pathHolding(need) ?: pathWith(need.name)?.let(pictures::read)?.let { keep(need, it) }
+                }
             }
         }
         val changed = merged.drops.isNotEmpty() || merged.takes.isNotEmpty()

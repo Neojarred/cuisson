@@ -75,6 +75,23 @@ interface Words {
     fun writtenFor(count: String): String
     val edited: String
     val optional: String
+
+    /** Beside a line that stands for one of the user's recipes. */
+    val aRecipe: String
+
+    /** Read out for a line that opens one of the user's recipes. */
+    fun opensRecipe(title: String): String
+
+    /** In the editor, under a line that stands for a recipe. */
+    fun standsFor(title: String): String
+    val notThisRecipe: String
+
+    /** Under a line the user said does not stand for a recipe it names. */
+    fun doesNotStandFor(title: String): String
+    val linkAgain: String
+
+    /** On a list, where a recipe's ingredient comes from a recipe it is inside. */
+    fun within(title: String): String
     fun refersTo(notes: String): String
     val today: String
     val yesterday: String
@@ -249,6 +266,13 @@ interface Words {
     fun timerLabel(recipe: String, step: Int): String
     fun note(label: String?): String
     val cookedIt: String
+
+    /** A Cook Mode card for a recipe inside the one being cooked. */
+    val beforeYouStart: String
+    val makeThisFirst: String
+
+    /** Ends Cook Mode for a recipe opened from inside another. */
+    fun backTo(title: String): String
     val start: String
     val stop: String
     val mayBeLate: String
@@ -395,6 +419,13 @@ private object English : Words {
     override fun writtenFor(count: String) = "written for $count"
     override val edited = "edited"
     override val optional = "optional"
+    override val aRecipe = "recipe"
+    override fun opensRecipe(title: String) = "Open the recipe $title"
+    override fun standsFor(title: String) = "Stands for your recipe $title"
+    override val notThisRecipe = "Not this recipe"
+    override fun doesNotStandFor(title: String) = "Not linked to your recipe $title"
+    override val linkAgain = "Link it again"
+    override fun within(title: String) = "in $title"
     override fun refersTo(notes: String) = "refers to $notes, not captured"
     override val today = "today"
     override val yesterday = "yesterday"
@@ -608,6 +639,9 @@ private object English : Words {
     override fun timerLabel(recipe: String, step: Int) = "$recipe, step $step"
     override fun note(label: String?) = "Note ${label.orEmpty()}".trim()
     override val cookedIt = "I cooked it"
+    override val beforeYouStart = "Before you start"
+    override val makeThisFirst = "Make this recipe first."
+    override fun backTo(title: String) = "Back to $title"
     override val start = "Start"
     override val stop = "Stop"
     override val mayBeLate = "Android may hold this back by a few minutes. Allow exact alarms"
@@ -774,6 +808,13 @@ private object French : Words {
     override fun writtenFor(count: String) = "prévue pour $count"
     override val edited = "modifié"
     override val optional = "facultatif"
+    override val aRecipe = "recette"
+    override fun opensRecipe(title: String) = "Ouvrir la recette $title"
+    override fun standsFor(title: String) = "Renvoie à votre recette $title"
+    override val notThisRecipe = "Pas cette recette"
+    override fun doesNotStandFor(title: String) = "Sans lien avec votre recette $title"
+    override val linkAgain = "Relier à nouveau"
+    override fun within(title: String) = "dans $title"
     override fun refersTo(notes: String) = "renvoie à $notes, non récupérée"
     override val today = "aujourd'hui"
     override val yesterday = "hier"
@@ -995,6 +1036,9 @@ private object French : Words {
     override fun timerLabel(recipe: String, step: Int) = "$recipe, étape $step"
     override fun note(label: String?) = "Note ${label.orEmpty()}".trim()
     override val cookedIt = "C'est cuisiné"
+    override val beforeYouStart = "Avant de commencer"
+    override val makeThisFirst = "Préparez d'abord cette recette."
+    override fun backTo(title: String) = "Revenir à $title"
     override val start = "Démarrer"
     override val stop = "Arrêter"
     override val mayBeLate =

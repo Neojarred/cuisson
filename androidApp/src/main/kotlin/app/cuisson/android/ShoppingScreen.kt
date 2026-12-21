@@ -531,6 +531,7 @@ private fun ItemRow(
                     is Contribution.FromRecipe -> Column(Modifier.padding(vertical = 4.dp)) {
                         Text(
                             text = contribution.title +
+                                (contribution.within?.let { " · " + words.within(it) } ?: "") +
                                 (contribution.servings?.let { " · " + words.servings(count(it)) } ?: ""),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,

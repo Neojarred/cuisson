@@ -82,6 +82,7 @@ class ShoppingRepository(
             aisles = aisleCorrections(),
             language = language,
             measures = settings.measures(),
+            links = recipes.links(),
         )
         return ShoppingListView(
             summary = summaryOf(row, onList.size),

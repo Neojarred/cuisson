@@ -1,5 +1,6 @@
 package app.cuisson.data
 
+import app.cuisson.domain.IngredientLine
 import app.cuisson.domain.Recipe
 import app.cuisson.domain.RecipeId
 import app.cuisson.text.Aisle
@@ -59,7 +60,7 @@ class LibrarySearch(
     /** One thing a recipe cannot be made without. */
     private class Need(val name: String, val kinds: List<String>, val words: List<String>)
 
-    private class Entry(val recipe: Recipe) {
+    private class Entry(val recipe: Recipe, val within: List<Recipe>) {
         val title = wordsOf(listOfNotNull(recipe.title, recipe.rawTitle))
         val tags = wordsOf(recipe.tags)
         var lines: List<String> = emptyList()
@@ -70,18 +71,31 @@ class LibrarySearch(
     }
 
     private var entries: Map<RecipeId, Entry> = emptyMap()
+    private val keysOfLine = HashMap<String, Set<String>>()
 
-    /** Reads the library. A recipe that has not changed since last time is not read again. */
+    /**
+     * Reads the library. A recipe that has not changed since last time, and neither have the
+     * recipes inside it, is not read again.
+     */
     fun read(recipes: List<Recipe>) {
+        val links = RecipeLinks.of(recipes, keysOfLine)
         entries = recipes.associate { recipe ->
-            recipe.id to (entries[recipe.id]?.takeIf { it.recipe == recipe } ?: entryFor(recipe))
+            val (ingredients, within) = links.madeOf(recipe)
+            recipe.id to (
+                entries[recipe.id]?.takeIf { it.recipe == recipe && it.within == within }
+                    ?: entryFor(recipe, ingredients, within)
+                )
         }
     }
 
-    private fun entryFor(recipe: Recipe) = Entry(recipe).apply {
+    /**
+     * [ingredients] are what the recipe is made of with every Sub-recipe opened, so a quiche
+     * needs flour and butter rather than "pâte brisée" when the pâte brisée is in the library.
+     */
+    private fun entryFor(recipe: Recipe, ingredients: List<IngredientLine>, within: List<Recipe>) = Entry(recipe, within).apply {
         // Both wordings, so a line renamed from "scallions" is still found by either.
         lines = wordsOf(recipe.ingredients.flatMap { listOfNotNull(it.rawText, it.amendment) })
-        val read = recipe.ingredients.mapNotNull { line ->
+        val read = ingredients.mapNotNull { line ->
             line.itemText?.let { line to resolveIngredient(it, corrections) }
         }
         uses = read.flatMap { (_, found) -> found.ingredient?.andItsFamily().orEmpty() }.toSet()

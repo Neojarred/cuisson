@@ -48,6 +48,8 @@ sealed interface Contribution {
         val title: String,
         val servings: Double?,
         override val line: String,
+        /** The recipe on the list that asks for this one, when this one is a Sub-recipe. */
+        val within: String? = null,
     ) : Contribution
 
     data class FromYou(val ownId: String, override val line: String) : Contribution
@@ -84,9 +86,9 @@ data class ShoppingListView(
 /** An amount the user typed, and the computed amount it was typed over. */
 data class TypedAmount(val amount: String, val basis: String)
 
-private val GRAMS = mapOf("g" to 1.0, "kg" to 1000.0, "mg" to 0.001, "oz" to 28.3495, "lb" to 453.592)
+internal val GRAMS = mapOf("g" to 1.0, "kg" to 1000.0, "mg" to 0.001, "oz" to 28.3495, "lb" to 453.592)
 
-private val MILLILITRES = mapOf(
+internal val MILLILITRES = mapOf(
     "ml" to 1.0, "cl" to 10.0, "l" to 1000.0, "tsp" to 4.92892, "tbsp" to 14.7868,
     "cup" to 236.588, "floz" to 29.5735, "pt" to 473.176, "qt" to 946.353,
 )
@@ -131,6 +133,8 @@ fun consolidate(
     aisles: Map<String, Aisle> = emptyMap(),
     language: String = "en",
     measures: MeasureSystem = MeasureSystem.AS_WRITTEN,
+    /** Lines that stand for another recipe are bought as that recipe's own ingredients. */
+    links: RecipeLinks? = null,
 ): List<AisleGroup> {
     val tallies = linkedMapOf<String, Tally>()
 
@@ -181,6 +185,27 @@ fun consolidate(
         }
     }
 
+    fun addRecipe(recipe: Recipe, factor: Double, servings: Double?, within: Recipe?, path: List<RecipeId>) {
+        recipe.ingredients.forEach { line ->
+            val sub = links?.expandable(recipe, line, path)
+            if (sub != null) {
+                addRecipe(sub, batchesOf(line, sub, factor), null, within ?: recipe, path + sub.id)
+                return@forEach
+            }
+            add(
+                text = line.text,
+                factor = factor,
+                contribution = Contribution.FromRecipe(
+                    recipeId = recipe.id,
+                    title = recipe.title,
+                    servings = servings,
+                    line = displayIngredient(line.text, factor, measures),
+                    within = within?.title,
+                ),
+            )
+        }
+    }
+
     recipes.forEach { entry ->
         val written = entry.recipe.servings?.count
         val factor = if (written != null && written > 0 && entry.servings != null) {
@@ -188,18 +213,7 @@ fun consolidate(
         } else {
             1.0
         }
-        entry.recipe.ingredients.forEach { line ->
-            add(
-                text = line.text,
-                factor = factor,
-                contribution = Contribution.FromRecipe(
-                    recipeId = entry.recipe.id,
-                    title = entry.recipe.title,
-                    servings = entry.servings ?: written,
-                    line = displayIngredient(line.text, factor, measures),
-                ),
-            )
-        }
+        addRecipe(entry.recipe, factor, entry.servings ?: written, null, listOf(entry.recipe.id))
     }
     own.forEach { add(it.text, 1.0, Contribution.FromYou(it.id, it.text)) }
 

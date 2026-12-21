@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.cuisson.data.RecipeLinks
 import app.cuisson.domain.Recipe
 import app.cuisson.text.MeasureSystem
 import app.cuisson.text.convertStep
@@ -67,6 +68,10 @@ fun CookModeScreen(
     recipe: Recipe,
     factor: Double = 1.0,
     measures: MeasureSystem = MeasureSystem.METRIC,
+    links: RecipeLinks? = null,
+    /** The recipe this one was opened from inside, which finishing goes back to. */
+    returnTo: String? = null,
+    onOpenSubRecipe: (Recipe, Double) -> Unit = { _, _ -> },
     onFinish: (cooked: Boolean) -> Unit,
 ) {
     // Held awake only while this screen is open. A recipe you are reading on the sofa has
@@ -74,15 +79,19 @@ fun CookModeScreen(
     val view = LocalView.current
     LaunchedEffect(Unit) { view.keepScreenOn = true }
 
-    val cards = remember(recipe) { cookCardsFor(recipe) }
+    val cards = remember(recipe, links) { cookCardsFor(recipe, links = links, factor = factor) }
     val pager = rememberPagerState { cards.size }
     var showIngredients by remember { mutableStateOf(false) }
     // Saved, because the phone gets turned and the oven takes longer than Android's patience.
     val ticked = rememberSaveable(saver = TICKED) { mutableStateMapOf<String, Boolean>() }
 
     val timers = runningTimers()
+    // Timers set while making a recipe inside this one are still this meal's.
+    val within = remember(cards) {
+        cards.mapNotNull { it.subRecipe }.flatMap { sub -> cookCardsFor(sub).map { it.timerId } }.toSet()
+    }
     val mine = remember(timers, cards) {
-        val ids = cards.map { it.timerId }.toSet()
+        val ids = cards.map { it.timerId }.toSet() + within
         timers.filter { it.id in ids }
     }
     // Not the one on the card in front of you. Showing it twice, the same number in two
@@ -102,6 +111,7 @@ fun CookModeScreen(
                 Text(
                     text = (
                         if (cards.isEmpty()) words.noSteps
+                        else if (cards.getOrNull(pager.currentPage)?.subRecipe != null) words.beforeYouStart
                         else words.stepOf(cards.getOrNull(pager.currentPage)?.stepNumber ?: 1, recipe.steps.size)
                     ).uppercase(),
                     style = MaterialTheme.typography.labelLarge,
@@ -136,6 +146,7 @@ fun CookModeScreen(
                     measures = measures,
                     label = words.timerLabel(recipe.title, card.stepNumber),
                     running = mine.firstOrNull { it.id == card.timerId },
+                    onOpenSubRecipe = onOpenSubRecipe,
                 )
             }
 
@@ -147,12 +158,13 @@ fun CookModeScreen(
                 Dots(cards.size, pager.currentPage, Modifier.weight(1f))
                 // A recipe can have no method at all, and has still been cooked.
                 if (pager.currentPage >= cards.lastIndex) {
+                    // A recipe made inside another goes back to it, and is not a meal of its own.
                     Button(
-                        onClick = { onFinish(true) },
+                        onClick = { onFinish(returnTo == null) },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                     ) {
-                        Text(words.cookedIt, style = MaterialTheme.typography.titleMedium)
+                        Text(returnTo?.let(words::backTo) ?: words.cookedIt, style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
@@ -249,7 +261,13 @@ private fun RunningStrip(timers: List<KitchenTimer.Running>, onOpen: (String) ->
 }
 
 @Composable
-private fun CookCardView(card: CookCard, measures: MeasureSystem, label: String, running: KitchenTimer.Running?) {
+private fun CookCardView(
+    card: CookCard,
+    measures: MeasureSystem,
+    label: String,
+    running: KitchenTimer.Running?,
+    onOpenSubRecipe: (Recipe, Double) -> Unit = { _, _ -> },
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -257,6 +275,24 @@ private fun CookCardView(card: CookCard, measures: MeasureSystem, label: String,
             .verticalScroll(rememberScrollState()),
     ) {
         Spacer(Modifier.height(12.dp))
+        card.subRecipe?.let { sub ->
+            Text(
+                text = words.makeThisFirst,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(text = sub.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 28.sp, lineHeight = 36.sp))
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = { onOpenSubRecipe(sub, card.subBatches) },
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+            ) {
+                Text(words.openIt, style = MaterialTheme.typography.titleMedium)
+            }
+            return@Column
+        }
         if (!card.isWholeStep) {
             Text(
                 text = words.partOf(card.partOfStep, card.partsInStep).uppercase(),

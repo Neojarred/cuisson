@@ -62,7 +62,9 @@ The top level holds `recipes`, `cookbooks`, `cookEntries`, `changes`, `shoppingL
 An ingredient line has `rawText`, which is the line exactly as its publisher wrote it,
 and `amendment`, which is present only when the user rewrote the line. Both are always
 kept, so an Export File can still show a recipe as it was published. `group` is the heading the
-line sits under, such as `For the sauce`.
+line sits under, such as `For the sauce`. `notLinkedTo` is present only when the user said the
+line does not stand for a recipe it names, and holds that recipe's name in the folded form
+Cuisson compares names in, such as `pate brisee`.
 
 A step has `text`, as published, an optional `amendment`, and `references`: notes it
 points at that were not captured, such as `Note 3`.
@@ -105,7 +107,8 @@ moves an ingredient to a different aisle.
 
 ## What is not in the file
 
-Parsed ingredient amounts, step timers and the search index. Cuisson works these out
+Parsed ingredient amounts, step timers, the search index, and which lines stand for another
+recipe in the library. Cuisson works these out
 again when it restores an Export File, so a better ingredient reader in a later version improves
 an old Export File too. Ticks on shopping lists are not kept either: a restored list starts
 unshopped.

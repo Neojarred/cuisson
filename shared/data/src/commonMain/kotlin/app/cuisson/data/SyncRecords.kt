@@ -51,6 +51,16 @@ internal class SyncRecords(
     private val shoppingQueries = database.shoppingQueries
     private val syncQueries = database.syncQueries
 
+    /**
+     * Runs [change], which takes and drops records, and clears ticks on lists whose recipes are
+     * now made of something else. Once around a whole part rather than once per recipe.
+     */
+    fun <T> keepingListsHonest(keys: () -> Collection<String>, change: () -> T): T =
+        recipes.keepingListsHonest(
+            { keys().filter { it.substringBefore('/') == RECIPE }.map { RecipeId(it.substringAfter('/')) } },
+            change,
+        )
+
     /** Every record. [picture] turns a stored path into the name its contents go by. */
     fun all(picture: (String) -> String?): Records {
         val texts = mutableMapOf<String, String>()
@@ -187,7 +197,7 @@ internal class SyncRecords(
         val first = rest.substringBefore('/')
         val second = rest.substringAfter('/', "")
         when (key.substringBefore('/')) {
-            RECIPE -> recipes.delete(RecipeId(rest))
+            RECIPE -> recipes.deleteHere(RecipeId(rest))
             TAGS -> { recipeQueries.deleteTagsOf(rest); syncQueries.nudge(rest) }
             PICTURE -> syncQueries.setPublisherPicture(null, rest)
             PHOTO -> syncQueries.setOwnPicture(null, rest)

@@ -203,7 +203,7 @@ class LibraryExport(
         var copies = 0
         var unchanged = 0
 
-        database.transaction {
+        database.transaction { recipes.keepingListsHonest({ library.recipes.map { RecipeId(it.id) } }) {
             library.cookbooks.forEach { book ->
                 recipeQueries.insertCookbookIfMissing(book.id, book.name, book.position, book.createdAt)
                 book.chapters.forEach {
@@ -240,7 +240,7 @@ class LibraryExport(
                         val copyPhoto = local.userImagePath?.let(readImage)
                             ?.let { writeImage(userImageName(copyId), it) }
                         recipes.save(local.asCopy(copyId, copyImage, copyPhoto))
-                        recipes.replace(
+                        recipes.replaceHere(
                             entry.toRecipe(
                                 imagePath = imageFor(entry.id) ?: local.imagePath,
                                 chapterId = chapter ?: local.chapterId,
@@ -299,7 +299,7 @@ class LibraryExport(
             library.aisleCorrections.forEach {
                 shoppingQueries.insertAisleIfMissing(it.ingredient, it.aisle)
             }
-        }
+        } }
 
         return RestoreReport(added, updated, copies, unchanged, library.recipes.map { RecipeId(it.id) })
     }
@@ -338,7 +338,7 @@ internal fun Recipe.toExport(image: String?, userImage: String? = null) = Export
     needsReview = extraction.needsReview,
     createdAt = createdAt.toEpochMilliseconds(),
     updatedAt = updatedAt.toEpochMilliseconds(),
-    ingredients = ingredients.map { ExportLine(it.id, it.rawText, it.amendment, it.groupLabel) },
+    ingredients = ingredients.map { ExportLine(it.id, it.rawText, it.amendment, it.groupLabel, it.notLinkedTo) },
     steps = steps.map { ExportStep(it.id, it.sourceText, it.amendment, it.references) },
     sourceNotes = sourceNotes.map { ExportSourceNote(it.label, it.text) },
     tags = tags,
@@ -375,6 +375,7 @@ internal fun ExportRecipe.toRecipe(
                 rawText = line.rawText,
                 amendment = line.amendment,
                 groupLabel = line.group,
+                notLinkedTo = line.notLinkedTo,
             )
         },
         steps = steps.mapIndexed { index, step ->

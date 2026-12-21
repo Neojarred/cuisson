@@ -88,6 +88,48 @@ class RecipeRepository(private val database: CuissonDatabase) {
 
     fun all(): List<Recipe> = together(queries.selectAllRecipes().executeAsList())
 
+    /** Which lines stand for another recipe, read from the library as it is now. */
+    fun links(): RecipeLinks = RecipeLinks(
+        queries.selectTitles().executeAsList().map {
+            Titled(RecipeId(it.id), it.title, Instant.fromEpochMilliseconds(it.created_at))
+        },
+        find = ::find,
+    )
+
+    /** For each recipe on a list in use, the recipes inside it at any depth. */
+    private fun insideListed(): Map<String, List<RecipeId>> {
+        val onLists = database.shoppingQueries.selectRecipesOnLists().executeAsList()
+        if (onLists.isEmpty()) return emptyMap()
+        val links = links()
+        return onLists.associateWith { holder ->
+            find(RecipeId(holder))?.let { recipe -> links.madeOf(recipe).second.map { it.id } }.orEmpty()
+        }
+    }
+
+    /**
+     * Runs [change], then clears the ticks of every list whose recipes open other recipes than
+     * before, or open one of those [changed] names.
+     *
+     * Recipe Links are worked out from titles, so a pâte brisée imported, renamed or deleted
+     * changes the quiche's shopping on every list the quiche is on, without the quiche itself
+     * changing at all. A list is built and then shopped, so that clears its ticks. Read once
+     * before and once after however many recipes change, because each reading goes over the
+     * whole library's titles.
+     */
+    internal fun <T> keepingListsHonest(changed: () -> Collection<RecipeId>, change: () -> T): T {
+        val before = insideListed()
+        val result = change()
+        val after = insideListed()
+        if (after.isEmpty()) return result
+        val ids = changed().toSet()
+        after.forEach { (holder, inside) ->
+            if (before[holder] != inside || inside.any { it in ids }) {
+                database.shoppingQueries.clearTicksForRecipe(holder)
+            }
+        }
+        return result
+    }
+
     /** Reads the lines of every recipe at once and deals them out. */
     private fun together(rows: List<Recipe_>): List<Recipe> {
         val lines = queries.selectEveryIngredient().executeAsList().groupBy { it.recipe_id }
@@ -201,6 +243,7 @@ class RecipeRepository(private val database: CuissonDatabase) {
                     optional = if (line.optional) 1L else 0L,
                     canonical_item_id = line.canonicalItemId,
                     parse_confidence = line.parseConfidence.toDouble(),
+                    not_linked_to = line.notLinkedTo,
                 )
             }
             recipe.sourceNotes.forEachIndexed { index, note ->
@@ -245,7 +288,12 @@ class RecipeRepository(private val database: CuissonDatabase) {
      *
      * What was there before goes on the Timeline, so any change can be walked back.
      */
-    fun replace(recipe: Recipe) {
+    fun replace(recipe: Recipe) = database.transaction {
+        keepingListsHonest({ listOf(recipe.id) }) { replaceHere(recipe) }
+    }
+
+    /** [replace] for a caller that keeps lists honest itself, around many recipes at once. */
+    internal fun replaceHere(recipe: Recipe) {
         // Cleared rather than kept, because save fills in only what is missing and an
         // edited step needs its old reading thrown away before the new one is taken.
         // The ingredient parse is the same story: confidence zero means "not read yet".
@@ -282,7 +330,12 @@ class RecipeRepository(private val database: CuissonDatabase) {
      * keys only when the connection asks it to and Android's driver does not by default.
      * A cascade that silently does nothing leaves orphan rows nobody ever looks at again.
      */
-    fun delete(id: RecipeId) {
+    fun delete(id: RecipeId) = database.transaction {
+        keepingListsHonest({ listOf(id) }) { deleteHere(id) }
+    }
+
+    /** [delete] for a caller that keeps lists honest itself. */
+    internal fun deleteHere(id: RecipeId) {
         database.transaction {
             queries.deleteIngredientsOf(id.value)
             queries.deleteStepsOf(id.value)
@@ -327,7 +380,10 @@ class RecipeRepository(private val database: CuissonDatabase) {
     }
 
     /** All of them or none, and the library redraws once instead of three hundred times. */
-    fun saveAll(recipes: List<Recipe>) = database.transaction { recipes.forEach(::save) }
+    /** New recipes, as an import makes them. One may be named by a recipe already on a list. */
+    fun saveAll(recipes: List<Recipe>) = database.transaction {
+        keepingListsHonest({ recipes.map { it.id } }) { recipes.forEach(::save) }
+    }
 
     fun cookbooks(): List<Cookbook> =
         queries.selectCookbooks().executeAsList()
@@ -581,6 +637,10 @@ class RecipeRepository(private val database: CuissonDatabase) {
         val before = snapshot(row.snapshot) ?: return
         replace(
             before.copy(
+                // A "not this recipe" is not part of the words being walked back to.
+                ingredients = before.ingredients.map { line ->
+                    line.copy(notLinkedTo = current.ingredients.firstOrNull { it.rawText == line.rawText }?.notLinkedTo)
+                },
                 imagePath = current.imagePath,
                 userImagePath = current.userImagePath,
                 tags = current.tags,
@@ -652,6 +712,7 @@ private fun toLine(row: Ingredient_line) = IngredientLine(
     optional = row.optional == 1L,
     canonicalItemId = row.canonical_item_id,
     parseConfidence = row.parse_confidence.toFloat(),
+    notLinkedTo = row.not_linked_to,
 )
 
 private fun toStep(row: StepRow) = Step(

@@ -1,5 +1,7 @@
 package app.cuisson.android
 
+import app.cuisson.data.RecipeLinks
+import app.cuisson.data.batchesOf
 import app.cuisson.domain.Recipe
 import app.cuisson.domain.SourceNote
 import app.cuisson.text.StepSplitter
@@ -29,16 +31,39 @@ data class CookCard(
      * process that started it and still points at the right step afterwards.
      */
     val timerId: String,
+    /**
+     * A recipe inside the one being cooked, which is made first and on its own cards rather
+     * than folded into these, at so many times its own amount.
+     */
+    val subRecipe: Recipe? = null,
+    val subBatches: Double = 1.0,
 ) {
     val isWholeStep: Boolean get() = partsInStep == 1
 }
 
-fun cookCardsFor(recipe: Recipe, splitLongSteps: Boolean = true): List<CookCard> {
+fun cookCardsFor(
+    recipe: Recipe,
+    splitLongSteps: Boolean = true,
+    links: RecipeLinks? = null,
+    factor: Double = 1.0,
+): List<CookCard> {
     val notesByLabel = recipe.sourceNotes
         .mapNotNull { note -> note.label?.lowercase()?.let { it to note } }
         .toMap()
+    // Each recipe inside this one, once, before step 1: a pâte brisée is made before the quiche
+    // is filled, and a recipe is not cut into pieces of another.
+    val first = recipe.ingredients
+        .mapNotNull { line -> links?.target(recipe, line)?.let { line to it } }
+        .distinctBy { (_, sub) -> sub.id }
+        .map { (line, sub) ->
+            CookCard(
+                stepNumber = 0, partOfStep = 1, partsInStep = 1, text = sub.title,
+                durationSeconds = null, notes = emptyList(), timerId = "sub-${sub.id.value}",
+                subRecipe = sub, subBatches = batchesOf(line, sub, factor),
+            )
+        }
 
-    return recipe.steps.flatMapIndexed { index, step ->
+    return first + recipe.steps.flatMapIndexed { index, step ->
         val parts = StepSplitter.split(step.text, splitLongSteps)
         parts.mapIndexed { part, text ->
             CookCard(

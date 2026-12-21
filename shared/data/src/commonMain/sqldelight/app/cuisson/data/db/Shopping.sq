@@ -117,6 +117,12 @@ DELETE FROM shopping_list_recipe WHERE list_id = ? AND recipe_id = ?;
 removeRecipeFromAllLists:
 DELETE FROM shopping_list_recipe WHERE recipe_id = ?;
 
+-- On a list still in use. An archived list is not being shopped, and nobody looks at its ticks.
+selectRecipesOnLists:
+SELECT DISTINCT r.recipe_id FROM shopping_list_recipe r
+JOIN shopping_list l ON l.id = r.list_id
+WHERE l.archived_at IS NULL;
+
 clearTicksForRecipe:
 DELETE FROM shopping_tick
 WHERE list_id IN (SELECT list_id FROM shopping_list_recipe WHERE recipe_id = ?);

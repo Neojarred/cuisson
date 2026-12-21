@@ -39,6 +39,8 @@ import app.cuisson.domain.IngredientLine
 import app.cuisson.domain.Chapter
 import app.cuisson.domain.Cookbook
 import app.cuisson.domain.Recipe
+import app.cuisson.data.batchesOf
+import androidx.compose.ui.graphics.Color
 import app.cuisson.domain.referencedNoteLabels
 import app.cuisson.domain.Step
 import app.cuisson.data.TimelineEvent
@@ -76,6 +78,12 @@ fun RecipeScreen(
     onPickPhoto: () -> Unit = {},
     onRemovePhoto: () -> Unit = {},
     onShare: (ShareAs, Double) -> Unit = { _, _ -> },
+    /** How many times its written amount to show the recipe at, when opened from inside another. */
+    opening: Double? = null,
+    /** The recipe a line stands for, if any. */
+    linkOf: (IngredientLine) -> Recipe? = { null },
+    /** Opens a recipe a line stands for, at so many times its own amount, from these servings. */
+    onOpenSubRecipe: (Recipe, Double, Double?) -> Unit = { _, _, _ -> },
 ) {
     val writing = LocalWriting.current
     var sharing by remember { mutableStateOf(false) }
@@ -86,11 +94,13 @@ fun RecipeScreen(
     // The Serving Scale is never stored on the Recipe, which always holds the servings it
     // was written for. This is a way of reading it, not a change to it.
     val written = recipe.servings?.count
-    var serving by remember(recipe.id) { mutableStateOf(written) }
+    var serving by remember(recipe.id, opening) { mutableStateOf(written?.let { it * (opening ?: 1.0) }) }
     val factor = if (written != null && written > 0 && serving != null) {
         serving!! / written
     } else {
-        1.0
+        // A recipe that says nothing of how much it makes can still be opened at twice itself
+        // from inside another. There is just no control to change it.
+        opening ?: 1.0
     }
     BackHandler(onBack = onBack)
     val capturedNoteLabels = recipe.sourceNotes.mapNotNull { it.label?.lowercase() }.toSet()
@@ -212,7 +222,12 @@ fun RecipeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                 }
-                IngredientRow(line, factor, measures)
+                val sub = linkOf(line)
+                IngredientRow(
+                    line, factor, measures,
+                    linkedTo = sub,
+                    onOpen = { sub?.let { onOpenSubRecipe(it, batchesOf(line, it, factor), serving) } },
+                )
             }
 
             item {
@@ -469,13 +484,25 @@ private fun Stepper(label: String, enabled: Boolean, onClick: () -> Unit) {
     }
 }
 
-private fun countText(value: Double): String =
-    if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+private fun countText(value: Double): String {
+    // A recipe opened from inside another can start at 4.666… servings. Nobody reads that.
+    val rounded = kotlin.math.round(value * 10) / 10
+    return if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
+}
 
 @Composable
-private fun IngredientRow(line: IngredientLine, factor: Double, measures: MeasureSystem) {
+private fun IngredientRow(
+    line: IngredientLine,
+    factor: Double,
+    measures: MeasureSystem,
+    linkedTo: Recipe? = null,
+    onOpen: () -> Unit = {},
+) {
     Row(
-        modifier = Modifier.padding(vertical = 4.dp),
+        modifier = (
+            if (linkedTo == null) Modifier
+            else Modifier.clickable(onClickLabel = words.opensRecipe(linkedTo.title), onClick = onOpen)
+            ).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -483,8 +510,17 @@ private fun IngredientRow(line: IngredientLine, factor: Double, measures: Measur
             // nothing is stored: leaving the screen puts the recipe back as published.
             text = displayIngredient(line.text, factor, measures),
             style = MaterialTheme.typography.bodyLarge,
+            color = if (linkedTo == null) Color.Unspecified else MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
         )
+        if (linkedTo != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = words.aRecipe,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         if (line.isAmended) {
             Spacer(Modifier.width(6.dp))
             Text(

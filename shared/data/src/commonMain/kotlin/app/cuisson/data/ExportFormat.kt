@@ -87,6 +87,8 @@ data class ExportLine(
     val rawText: String,
     val amendment: String? = null,
     val group: String? = null,
+    /** The recipe the user said this line does not stand for. */
+    val notLinkedTo: String? = null,
 )
 
 @Serializable

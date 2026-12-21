@@ -345,7 +345,7 @@ class ImportActivity : ComponentActivity() {
         val id = UUID.randomUUID().toString()
         val recipe = draft.toRecipe(id, Clock.System.now(), words.untitled)
         val repository = Cuisson.repository(this)
-        repository.save(recipe)
+        repository.saveAll(listOf(recipe))
 
         // The picture was already downloaded for the Review, so saving is a rename of
         // that exact file rather than of whatever is sitting in the staging slot.

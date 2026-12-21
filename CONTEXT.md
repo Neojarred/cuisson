@@ -30,6 +30,17 @@ One line of a recipe's ingredient list, holding both its raw text and whatever t
 managed to pull out of it.
 _Avoid_: ingredient (ambiguous with Canonical Ingredient)
 
+**Sub-recipe**:
+A Recipe used as an ingredient of another, as a pâte brisée is inside a quiche. Remains a
+whole Recipe of its own, shared by every Recipe that uses it.
+_Avoid_: component, base recipe, nested recipe, ingredient group
+
+**Recipe Link**:
+What makes an Ingredient Line stand for a Sub-recipe. Cuisson makes one whenever a line
+names a Recipe in the library, and the user can remove it, after which that line is an
+ordinary ingredient again.
+_Avoid_: reference (a Note Reference is something else), connection, sub-recipe link
+
 **Canonical Ingredient**:
 The single thing that many written forms refer to. "Spring onion" and "scallion" resolve
 to one Canonical Ingredient.
