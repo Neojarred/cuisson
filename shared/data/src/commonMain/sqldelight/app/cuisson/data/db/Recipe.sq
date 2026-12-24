@@ -235,6 +235,29 @@ INSERT OR IGNORE INTO recipe_tag(recipe_id, tag) VALUES (?, ?);
 deleteTagsOf:
 DELETE FROM recipe_tag WHERE recipe_id = ?;
 
+-- Photographs of the printed pages it was read from. Never its picture, never shared. See 11.sqm.
+CREATE TABLE recipe_page (
+    recipe_id           TEXT    NOT NULL,
+    position            INTEGER NOT NULL,
+    path                TEXT    NOT NULL,
+    PRIMARY KEY (recipe_id, position)
+);
+
+putPage:
+INSERT OR REPLACE INTO recipe_page(recipe_id, position, path) VALUES (?, ?, ?);
+
+pagesOf:
+SELECT * FROM recipe_page WHERE recipe_id = ? ORDER BY position;
+
+selectEveryPage:
+SELECT * FROM recipe_page ORDER BY recipe_id, position;
+
+deletePage:
+DELETE FROM recipe_page WHERE recipe_id = ? AND position = ?;
+
+deletePagesOf:
+DELETE FROM recipe_page WHERE recipe_id = ?;
+
 -- The Timeline's changes, each holding the recipe as it was before. See 8.sqm.
 CREATE TABLE recipe_change (
     id                  TEXT    NOT NULL PRIMARY KEY,

@@ -5,6 +5,18 @@ enum class ExportProblem { NOT_AN_EXPORT, DAMAGED, NEWER }
 /** Says what went wrong as a fact, and leaves the sentence to the app in its own language. */
 class ExportException(val problem: ExportProblem) : Exception(problem.name)
 
+/** A file read a piece at a time, because an Export File can be larger than the memory an app may use. */
+interface FileBytes {
+    val size: Long
+    /** Exactly [length] bytes from [from]. Only asked for what is inside the file. */
+    fun read(from: Long, length: Int): ByteArray
+}
+
+internal class InMemory(private val bytes: ByteArray) : FileBytes {
+    override val size get() = bytes.size.toLong()
+    override fun read(from: Long, length: Int) = bytes.copyOfRange(from.toInt(), from.toInt() + length)
+}
+
 /**
  * A zip file with nothing compressed.
  *
@@ -15,74 +27,114 @@ class ExportException(val problem: ExportProblem) : Exception(problem.name)
  */
 internal object StoredZip {
 
+    /** What goes in under a name, read only when its turn comes. Null leaves it out. */
+    class Entry(val name: String, val load: () -> ByteArray?)
+
     fun write(entries: List<Pair<String, ByteArray>>): ByteArray {
-        val out = ByteWriter()
+        val all = ByteWriter()
+        writeTo(entries.map { (name, data) -> Entry(name) { data } }, all::bytes)
+        return all.toByteArray()
+    }
+
+    /**
+     * The same file, handed over in pieces. One entry is in memory at a time, because a library
+     * with a few hundred photographs is larger than what Android lets an app hold.
+     */
+    fun writeTo(entries: List<Entry>, write: (ByteArray) -> Unit) {
         val central = ByteWriter()
-        entries.forEach { (name, data) ->
+        var offset = 0L
+        var count = 0
+        entries.forEach { entry ->
+            val data = entry.load() ?: return@forEach
+            val name = entry.name
             val nameBytes = name.encodeToByteArray()
             val crc = Crc32.of(data)
-            val offset = out.size
+            val out = ByteWriter()
+            count++
 
             out.u32(LOCAL)
             out.u16(20); out.u16(UTF8_NAMES); out.u16(0); out.u16(0); out.u16(DOS_DATE)
             out.u32(crc); out.u32(data.size); out.u32(data.size)
             out.u16(nameBytes.size); out.u16(0)
             out.bytes(nameBytes)
-            out.bytes(data)
+            write(out.toByteArray())
+            write(data)
 
             central.u32(CENTRAL)
             central.u16(MADE_ON_UNIX); central.u16(20); central.u16(UTF8_NAMES); central.u16(0)
             central.u16(0); central.u16(DOS_DATE)
             central.u32(crc); central.u32(data.size); central.u32(data.size)
             central.u16(nameBytes.size); central.u16(0); central.u16(0)
-            central.u16(0); central.u16(0); central.u32(ORDINARY_FILE); central.u32(offset)
+            central.u16(0); central.u16(0); central.u32(ORDINARY_FILE); central.u32(offset.toInt())
             central.bytes(nameBytes)
+            offset += out.size + data.size
+            // Past these a zip needs another format, and would come out unreadable without a word.
+            check(offset <= 0xffffffffL && count < 0xffff) { "too much for one zip" }
         }
         val directory = central.toByteArray()
-        val directoryOffset = out.size
-        out.bytes(directory)
+        write(directory)
+        val out = ByteWriter()
         out.u32(END)
-        out.u16(0); out.u16(0); out.u16(entries.size); out.u16(entries.size)
-        out.u32(directory.size); out.u32(directoryOffset); out.u16(0)
-        return out.toByteArray()
+        out.u16(0); out.u16(0); out.u16(count); out.u16(count)
+        out.u32(directory.size); out.u32(offset.toInt()); out.u16(0)
+        write(out.toByteArray())
+    }
+
+    /** What is in a file, each entry copied out of it only when asked for. */
+    class Contents internal constructor(private val zip: FileBytes, private val places: Map<String, Pair<Long, Int>>) {
+        val keys: Set<String> get() = places.keys
+        operator fun get(name: String): ByteArray? = places[name]?.let { (from, length) -> zip.read(from, length) }
+        fun getValue(name: String): ByteArray = get(name) ?: throw NoSuchElementException(name)
     }
 
     /** Every entry by name. Refuses anything damaged rather than returning part of it. */
-    fun read(zip: ByteArray): Map<String, ByteArray> = try {
-        readUnchecked(zip)
+    fun read(zip: ByteArray): Contents = read(InMemory(zip))
+
+    /** Without [thorough] only the list of entries is looked at, and not whether each is whole. */
+    fun read(zip: FileBytes, thorough: Boolean = true): Contents = try {
+        readUnchecked(zip, thorough)
     } catch (e: ExportException) {
         throw e
     } catch (e: Exception) {
         throw ExportException(ExportProblem.NOT_AN_EXPORT)
     }
 
-    private fun readUnchecked(zip: ByteArray): Map<String, ByteArray> {
-        val lowest = maxOf(0, zip.size - 22 - 0xffff)
-        val end = (zip.size - 22 downTo lowest).firstOrNull { u32(zip, it) == END }
+    private fun readUnchecked(zip: FileBytes, thorough: Boolean): Contents {
+        val tail = minOf(zip.size, 22L + 0xffff).toInt()
+        val last = zip.read(zip.size - tail, tail)
+        val end = (tail - 22 downTo 0).firstOrNull { u32(last, it) == END }
             ?: throw ExportException(ExportProblem.NOT_AN_EXPORT)
-        val count = u16(zip, end + 10)
-        var at = u32(zip, end + 16)
-        val result = linkedMapOf<String, ByteArray>()
+        val count = u16(last, end + 10)
+        val from = long(last, end + 16)
+        val length = long(last, end + 12)
+        if (from + length > zip.size) throw ExportException(ExportProblem.DAMAGED)
+        val central = zip.read(from, length.toInt())
+        var at = 0
+        val result = linkedMapOf<String, Pair<Long, Int>>()
         repeat(count) {
-            if (u32(zip, at) != CENTRAL) throw ExportException(ExportProblem.DAMAGED)
-            val method = u16(zip, at + 10)
-            val crc = u32(zip, at + 16)
-            val size = u32(zip, at + 20)
-            val nameLength = u16(zip, at + 28)
-            val extraLength = u16(zip, at + 30)
-            val commentLength = u16(zip, at + 32)
-            val local = u32(zip, at + 42)
-            val name = zip.decodeToString(at + 46, at + 46 + nameLength)
+            if (u32(central, at) != CENTRAL) throw ExportException(ExportProblem.DAMAGED)
+            val method = u16(central, at + 10)
+            val crc = u32(central, at + 16)
+            val size = u32(central, at + 20)
+            val nameLength = u16(central, at + 28)
+            val extraLength = u16(central, at + 30)
+            val commentLength = u16(central, at + 32)
+            val local = long(central, at + 42)
+            val name = central.decodeToString(at + 46, at + 46 + nameLength)
             if (method != 0) throw ExportException(ExportProblem.NOT_AN_EXPORT)
-            if (u32(zip, local) != LOCAL) throw ExportException(ExportProblem.DAMAGED)
-            val start = local + 30 + u16(zip, local + 26) + u16(zip, local + 28)
-            val data = zip.copyOfRange(start, start + size)
-            if (Crc32.of(data) != crc) throw ExportException(ExportProblem.DAMAGED)
-            result[name] = data
+            if (local + 30 > zip.size) throw ExportException(ExportProblem.DAMAGED)
+            val header = zip.read(local, 30)
+            if (u32(header, 0) != LOCAL) throw ExportException(ExportProblem.DAMAGED)
+            val start = local + 30 + u16(header, 26) + u16(header, 28)
+            if (size < 0 || start + size > zip.size) throw ExportException(ExportProblem.DAMAGED)
+            if (thorough && Crc32.of(zip, start, size) != crc) throw ExportException(ExportProblem.DAMAGED)
+            result[name] = start to size
             at += 46 + nameLength + extraLength + commentLength
         }
-        return result
+        return Contents(zip, result)
     }
+
+    private fun long(b: ByteArray, at: Int): Long = u32(b, at).toLong() and 0xffffffffL
 
     private fun u16(b: ByteArray, at: Int): Int =
         (b[at].toInt() and 0xff) or ((b[at + 1].toInt() and 0xff) shl 8)

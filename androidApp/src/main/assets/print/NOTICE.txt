@@ -1,0 +1,13 @@
+The models that read a photographed page. ADR-0012 says why these.
+
+ink.onnx       PP-OCRv6_tiny_det, by the PaddlePaddle authors
+               https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx
+letters.onnx   latin_PP-OCRv5_mobile_rec, by the PaddlePaddle authors
+letters.txt    the characters it knows, taken from its inference.yml
+               https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx
+
+These three are unchanged apart from their names, and are under the Apache License 2.0, in
+LICENSE-PaddleOCR.txt.
+
+fractions.onnx is Cuisson's own, under the same licence as the rest of Cuisson. It is trained by
+tools/fractions/train.py on lines that script draws.

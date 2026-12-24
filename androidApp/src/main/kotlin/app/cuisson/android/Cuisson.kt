@@ -89,6 +89,11 @@ object Cuisson {
         engine { config { connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS)) } }
     }
 
+    /** Set by tests on a computer, where the engine that reads pages does not run. */
+    internal var otherPageReading: ((Context) -> PageReading)? = null
+
+    fun pageReading(context: Context): PageReading = otherPageReading?.invoke(context) ?: PageReading(context)
+
     private val usualPipeline by lazy { ImportPipeline(RecipeFetcher(pageClient())) }
 
     /** Set by tests that serve their own pages. */

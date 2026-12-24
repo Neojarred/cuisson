@@ -16,6 +16,9 @@ lifecycle = "2.11.0"
 junit = "4.13.2"
 robolectric = "4.18"
 espresso = "3.7.0"
+# Newer ones report to Microsoft: from 1.30 the Android package holds a TelemetryInitializer.
+# Read what a version adds to the manifest before moving to it. See ADR-0012.
+onnxruntime = "1.23.2"
 android-minSdk = "26"
 android-compileSdk = "37"
 android-targetSdk = "37"
@@ -32,6 +35,8 @@ sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sq
 sqldelight-coroutines = { module = "app.cash.sqldelight:coroutines-extensions", version.ref = "sqldelight" }
 sqldelight-android-driver = { module = "app.cash.sqldelight:android-driver", version.ref = "sqldelight" }
 sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", version.ref = "sqldelight" }
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
+onnxruntime-jvm = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxruntime" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }

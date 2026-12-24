@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,7 @@ fun RecipeScreen(
     onSetTags: (List<String>) -> Unit = {},
     onPickPhoto: () -> Unit = {},
     onRemovePhoto: () -> Unit = {},
+    onDeletePages: () -> Unit = {},
     onShare: (ShareAs, Double) -> Unit = { _, _ -> },
     /** How many times its written amount to show the recipe at, when opened from inside another. */
     opening: Double? = null,
@@ -87,6 +89,7 @@ fun RecipeScreen(
 ) {
     val writing = LocalWriting.current
     var sharing by remember { mutableStateOf(false) }
+    var seeingPages by rememberSaveable { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
     var describing by remember { mutableStateOf<TimelineEvent.Cooked?>(null) }
     var filing by remember { mutableStateOf(false) }
@@ -148,6 +151,14 @@ fun RecipeScreen(
                         modifier = Modifier
                             .clickable(onClickLabel = words.openOriginal) { onOpenSource(url) }
                             .padding(vertical = 8.dp),
+                    )
+                }
+                if (recipe.pagePhotos.isNotEmpty()) {
+                    Text(
+                        text = words.seePages(recipe.pagePhotos.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { seeingPages = true }.padding(vertical = 8.dp),
                     )
                 }
                 if (cookCount > 0) {
@@ -303,6 +314,14 @@ fun RecipeScreen(
                 onNewListWith(name, servingsShown)
             },
             onDismiss = { adding = false },
+        )
+    }
+
+    if (seeingPages && recipe.pagePhotos.isNotEmpty()) {
+        PagePhotosDialog(
+            pages = recipe.pagePhotos.map { it.path },
+            onDelete = { writing(onDeletePages) },
+            onDismiss = { seeingPages = false },
         )
     }
 

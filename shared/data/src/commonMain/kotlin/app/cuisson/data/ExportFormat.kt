@@ -69,7 +69,13 @@ data class ExportRecipe(
     val tags: List<String> = emptyList(),
     /** The entry holding the user's own photograph, under media/. */
     val userImage: String? = null,
+    /** Photographs of the printed pages it was read from. */
+    val pages: List<ExportPage> = emptyList(),
 )
+
+/** One printed page. [position] is kept because one page can be missing while the next is there. */
+@Serializable
+data class ExportPage(val position: Int, val image: String)
 
 /** One change on a recipe's Timeline, with the recipe as it was before it. */
 @Serializable

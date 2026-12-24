@@ -46,6 +46,8 @@ data class DraftRecipe(
 data class DraftIngredient(
     val text: String,
     val group: String? = null,
+    /** Read off a photograph and hard to make out, so the Review asks for it to be checked. */
+    val unsure: Boolean = false,
 )
 
 data class DraftStep(
@@ -53,6 +55,7 @@ data class DraftStep(
     val sectionLabel: String? = null,
     /** Parsed out of the step's own words, so "simmer for 20 minutes" can offer a timer. */
     val durationSeconds: Int? = null,
+    val unsure: Boolean = false,
 )
 
 /**
@@ -67,4 +70,6 @@ enum class ExtractionWarning {
     DURATION_NOT_UNDERSTOOD,
     STEPS_CONTAINED_MARKUP,
     REFERENCES_UNCAPTURED_NOTES,
+    /** A photo of a page was so poor that lines may be missing. */
+    PAGE_HARD_TO_READ,
 }

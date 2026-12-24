@@ -4,6 +4,7 @@ import app.cuisson.data.db.CuissonDatabase
 import app.cuisson.domain.Extraction
 import app.cuisson.domain.ExtractionTier
 import app.cuisson.domain.IngredientLine
+import app.cuisson.domain.PagePhoto
 import app.cuisson.domain.Recipe
 import app.cuisson.domain.RecipeId
 import app.cuisson.domain.Servings
@@ -53,9 +54,22 @@ class LibraryExport(
         ignoreUnknownKeys = true
     }
 
-    /** Builds the zip. [readImage] turns a stored image path into its bytes. */
+    /** The whole file at once, for a library known to be small. */
     fun export(appVersion: String, now: Long, readImage: (String) -> ByteArray?): ByteArray {
-        val media = linkedMapOf<String, ByteArray>()
+        val pieces = mutableListOf<ByteArray>()
+        exportTo(appVersion, now, readImage) { pieces += it }
+        val whole = ByteArray(pieces.sumOf { it.size })
+        pieces.fold(0) { at, piece -> piece.copyInto(whole, at); at + piece.size }
+        return whole
+    }
+
+    /**
+     * Builds the zip and hands it to [write] in pieces. [readImage] turns a stored image path into
+     * its bytes, and is asked for each picture twice: once to name it and once to write it.
+     */
+    fun exportTo(appVersion: String, now: Long, readImage: (String) -> ByteArray?, write: (ByteArray) -> Unit) {
+        // Every place a picture is kept, because one of them can be deleted while this is running.
+        val media = linkedMapOf<String, MutableList<String>>()
         val chapters = recipeQueries.selectAllChapters().executeAsList()
         val listRecipes = shoppingQueries.selectAllListRecipes().executeAsList()
         val ownLines = shoppingQueries.selectAllOwnItems().executeAsList()
@@ -64,9 +78,12 @@ class LibraryExport(
         val library = ExportLibrary(
             recipes = recipes.all().map { recipe ->
                 fun store(path: String?) = path?.let(readImage)?.let { bytes ->
-                    "media/${Sha256.hex(bytes)}".also { media[it] = bytes }
+                    "media/${Sha256.hex(bytes)}".also { media.getOrPut(it) { mutableListOf() } += path }
                 }
-                recipe.toExport(store(recipe.imagePath), store(recipe.userImagePath))
+                recipe.toExport(
+                    store(recipe.imagePath), store(recipe.userImagePath),
+                    recipe.pagePhotos.mapNotNull { page -> store(page.path)?.let { ExportPage(page.position, it) } },
+                )
             },
             cookbooks = recipeQueries.selectCookbooks().executeAsList().map { book ->
                 ExportCookbook(
@@ -108,14 +125,18 @@ class LibraryExport(
                     ?.let { ExportChange(row.id, row.recipe_id, row.changed_at, it) }
             },
         )
-        return pack(library, media, appVersion, now)
+        pack(library, media.mapValues { (name, paths) -> {
+            // A file with a picture missing would look like a good one until the day it is needed.
+            paths.firstNotNullOfOrNull { path -> readImage(path)?.takeIf { "media/${Sha256.hex(it)}" == name } }
+                ?: error("a picture changed during the export")
+        } }, appVersion, now, write)
     }
 
     /**
      * One recipe, for somebody else.
      *
-     * The recipe and the user's own photograph. Not the publisher's photograph or notes, per
-     * ADR-0007 and ADR-0009, and not what the user kept for themselves: their note, their
+     * The recipe and the user's own photograph. Not the publisher's photograph, notes or printed
+     * pages, per ADR-0007 and ADR-0009, and not what the user kept for themselves: their note, their
      * tags, where it is filed and when they cooked it.
      */
     fun exportOne(
@@ -138,21 +159,26 @@ class LibraryExport(
             corrections = emptyList(),
             aisleCorrections = emptyList(),
         )
-        return pack(library, if (photo != null) mapOf(name!! to photo) else emptyMap(), appVersion, now)
+        val pieces = mutableListOf<ByteArray>()
+        pack(library, if (photo != null) mapOf(name!! to { photo }) else emptyMap(), appVersion, now) { pieces += it }
+        return pieces.fold(ByteArray(0)) { all, piece -> all + piece }
     }
 
     /** Whether this is Cuisson's own file, rather than another app's. Damage inside does not matter. */
-    fun isExport(bytes: ByteArray): Boolean = runCatching {
-        val manifest = StoredZip.read(bytes).getValue("manifest.json").decodeToString()
+    fun isExport(bytes: ByteArray): Boolean = isExport(InMemory(bytes))
+
+    fun isExport(file: FileBytes): Boolean = runCatching {
+        val manifest = StoredZip.read(file, thorough = false).getValue("manifest.json").decodeToString()
         json.decodeFromString(ExportManifest.serializer(), manifest).format == EXPORT_FORMAT
     }.getOrElse { it is ExportException && it.problem == ExportProblem.DAMAGED }
 
     private fun pack(
         library: ExportLibrary,
-        media: Map<String, ByteArray>,
+        media: Map<String, () -> ByteArray?>,
         appVersion: String,
         now: Long,
-    ): ByteArray {
+        write: (ByteArray) -> Unit,
+    ) {
         val manifest = ExportManifest(
             appVersion = appVersion,
             exportedAt = now,
@@ -161,13 +187,12 @@ class LibraryExport(
             cookbooks = library.cookbooks.size,
             shoppingLists = library.shoppingLists.size,
         )
-        return StoredZip.write(
+        StoredZip.writeTo(
             listOf(
-                "manifest.json" to json.encodeToString(ExportManifest.serializer(), manifest)
-                    .encodeToByteArray(),
-                "recipes.json" to json.encodeToString(ExportLibrary.serializer(), library)
-                    .encodeToByteArray(),
-            ) + media.toList()
+                StoredZip.Entry("manifest.json") { json.encodeToString(ExportManifest.serializer(), manifest).encodeToByteArray() },
+                StoredZip.Entry("recipes.json") { json.encodeToString(ExportLibrary.serializer(), library).encodeToByteArray() },
+            ) + media.map { (name, load) -> StoredZip.Entry(name, load) },
+            write,
         )
     }
 
@@ -181,6 +206,12 @@ class LibraryExport(
      */
     fun restore(
         zip: ByteArray,
+        readImage: (String) -> ByteArray?,
+        writeImage: (recipeId: String, bytes: ByteArray) -> String,
+    ): RestoreReport = restore(InMemory(zip), readImage, writeImage)
+
+    fun restore(
+        zip: FileBytes,
         readImage: (String) -> ByteArray?,
         writeImage: (recipeId: String, bytes: ByteArray) -> String,
     ): RestoreReport {
@@ -219,6 +250,10 @@ class LibraryExport(
                 fun userImageFor(id: String): String? =
                     entry.userImage?.let(entries::get)?.let { writeImage(userImageName(id), it) }
 
+                fun pagesFor(id: String, wanted: List<ExportPage> = entry.pages): List<PagePhoto> = wanted.mapNotNull { page ->
+                    entries[page.image]?.let { PagePhoto(page.position, writeImage(pagePhotoName(id, page.position), it)) }
+                }
+
                 val local = recipes.find(RecipeId(entry.id))
                 val localTime = local?.updatedAt?.toEpochMilliseconds()
                 when {
@@ -228,23 +263,37 @@ class LibraryExport(
                                 imagePath = imageFor(entry.id),
                                 chapterId = chapter,
                                 userImagePath = userImageFor(entry.id),
+                                pagePhotos = pagesFor(entry.id),
                             )
                         )
                         added++
                     }
-                    localTime == entry.updatedAt -> unchanged++
+                    localTime == entry.updatedAt -> {
+                        // The same version, but a page of it may never have reached this phone.
+                        val here = local.pagePhotos.map { it.position }.toSet()
+                        val missing = pagesFor(entry.id, entry.pages.filter { it.position !in here })
+                        if (missing.isNotEmpty()) recipes.addPages(local.id, missing)
+                        unchanged++
+                    }
                     entry.updatedAt > localTime!! -> {
                         // The Export File's version is newer. The phone's version stays, as a copy.
                         val copyId = newId()
                         val copyImage = local.imagePath?.let(readImage)?.let { writeImage(copyId, it) }
                         val copyPhoto = local.userImagePath?.let(readImage)
                             ?.let { writeImage(userImageName(copyId), it) }
-                        recipes.save(local.asCopy(copyId, copyImage, copyPhoto))
+                        val copyPages = local.pagePhotos.mapNotNull { page ->
+                            readImage(page.path)?.let { page.copy(path = writeImage(pagePhotoName(copyId, page.position), it)) }
+                        }
+                        recipes.save(local.asCopy(copyId, copyImage, copyPhoto, copyPages))
                         recipes.replaceHere(
                             entry.toRecipe(
                                 imagePath = imageFor(entry.id) ?: local.imagePath,
                                 chapterId = chapter ?: local.chapterId,
                                 userImagePath = userImageFor(entry.id) ?: local.userImagePath,
+                                // A page only this phone has stays, or the next sync would call it deleted.
+                                pagePhotos = pagesFor(entry.id).let { from ->
+                                    from + local.pagePhotos.filter { page -> from.none { it.position == page.position } }
+                                },
                             )
                         )
                         updated++
@@ -260,6 +309,7 @@ class LibraryExport(
                                 imagePath = imageFor(copyId),
                                 chapterId = chapter,
                                 userImagePath = userImageFor(copyId),
+                                pagePhotos = pagesFor(copyId),
                             )
                         )
                         copies++
@@ -317,7 +367,10 @@ class LibraryExport(
 /** Where the user's own photograph is stored, beside the publisher's and never over it. */
 fun userImageName(recipeId: String): String = "$recipeId-mine"
 
-internal fun Recipe.toExport(image: String?, userImage: String? = null) = ExportRecipe(
+/** Where a photograph of a printed page is stored. */
+fun pagePhotoName(recipeId: String, position: Int): String = "$recipeId-page$position"
+
+internal fun Recipe.toExport(image: String?, userImage: String? = null, pages: List<ExportPage> = emptyList()) = ExportRecipe(
     id = id.value,
     title = title,
     titleAsPublished = rawTitle,
@@ -343,6 +396,7 @@ internal fun Recipe.toExport(image: String?, userImage: String? = null) = Export
     sourceNotes = sourceNotes.map { ExportSourceNote(it.label, it.text) },
     tags = tags,
     userImage = userImage,
+    pages = pages,
 )
 
 /**
@@ -355,6 +409,7 @@ internal fun ExportRecipe.toRecipe(
     imagePath: String?,
     chapterId: String?,
     userImagePath: String? = null,
+    pagePhotos: List<PagePhoto> = emptyList(),
 ): Recipe {
     val sameId = id == this.id
     return Recipe(
@@ -402,14 +457,16 @@ internal fun ExportRecipe.toRecipe(
         updatedAt = Instant.fromEpochMilliseconds(updatedAt),
         tags = tags,
         userImagePath = userImagePath,
+        pagePhotos = pagePhotos,
     )
 }
 
-private fun Recipe.asCopy(newId: String, imagePath: String?, userImagePath: String?) = copy(
+private fun Recipe.asCopy(newId: String, imagePath: String?, userImagePath: String?, pagePhotos: List<PagePhoto>) = copy(
     id = RecipeId(newId),
     title = "$title (copy)",
     imagePath = imagePath,
     userImagePath = userImagePath,
+    pagePhotos = pagePhotos,
     ingredients = ingredients.mapIndexed { index, line ->
         line.copy(id = "$newId-i$index", parseConfidence = 0f)
     },

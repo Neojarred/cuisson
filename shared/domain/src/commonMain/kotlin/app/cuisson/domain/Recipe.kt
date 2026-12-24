@@ -30,10 +30,15 @@ data class Recipe(
     val tags: List<String> = emptyList(),
     /** The user's own photograph of this. Never confused with [imagePath], the publisher's. */
     val userImagePath: String? = null,
+    /** The printed pages it was read from, in order. Its source, so never its cover and never sent. */
+    val pagePhotos: List<PagePhoto> = emptyList(),
 ) {
     /** The one picture shown for it. The user's own, as soon as there is one. */
     val coverPath: String? get() = userImagePath ?: imagePath
 }
+
+/** Positions may have gaps, because one page may arrive from another device before the others. */
+data class PagePhoto(val position: Int, val path: String)
 
 @JvmInline
 value class RecipeId(val value: String)
@@ -85,6 +90,9 @@ enum class ExtractionTier {
 
     /** The words under a video or photo, sorted by how they are written. */
     CAPTION,
+
+    /** Read off a photograph of a printed page. */
+    PHOTO,
 
     /** Typed in by the user. */
     HAND_WRITTEN,

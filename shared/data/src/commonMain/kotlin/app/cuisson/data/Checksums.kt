@@ -14,10 +14,24 @@ internal object Crc32 {
         c
     }
 
-    fun of(bytes: ByteArray): Int {
+    fun of(bytes: ByteArray): Int = add(-1, bytes).inv()
+
+    /** Of a stretch of a file, a megabyte at a time. */
+    fun of(file: FileBytes, from: Long, length: Int): Int {
         var crc = -1
-        for (b in bytes) crc = table[(crc xor b.toInt()) and 0xff] xor (crc ushr 8)
+        var done = 0
+        while (done < length) {
+            val piece = minOf(1 shl 20, length - done)
+            crc = add(crc, file.read(from + done, piece))
+            done += piece
+        }
         return crc.inv()
+    }
+
+    private fun add(before: Int, bytes: ByteArray): Int {
+        var crc = before
+        for (b in bytes) crc = table[(crc xor b.toInt()) and 0xff] xor (crc ushr 8)
+        return crc
     }
 }
 

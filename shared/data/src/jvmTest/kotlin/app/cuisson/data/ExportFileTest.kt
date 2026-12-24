@@ -4,6 +4,7 @@ import app.cuisson.data.db.CuissonDatabase
 import app.cuisson.domain.Extraction
 import app.cuisson.domain.ExtractionTier
 import app.cuisson.domain.IngredientLine
+import app.cuisson.domain.PagePhoto
 import app.cuisson.domain.Recipe
 import app.cuisson.domain.RecipeId
 import app.cuisson.domain.Servings
@@ -74,6 +75,98 @@ class ExportFileTest {
         createdAt = Instant.fromEpochMilliseconds(1),
         updatedAt = Instant.fromEpochMilliseconds(updatedAt),
     )
+
+    @Test
+    fun `printed pages survive a restore, and stay behind when one recipe is sent`() {
+        val phone = Library()
+        val pages = List(3) { PagePhoto(it, phone.images.write(pagePhotoName("r", it), byteArrayOf(9, it.toByte()))) }
+        phone.recipes.save(recipe("r", "Gratin").copy(pagePhotos = pages))
+        val whole = phone.exports.export("1", 5, phone.images::read)
+
+        val fresh = Library()
+        fresh.exports.restore(whole, fresh.images::read, fresh.images::write)
+        val back = fresh.recipes.find(RecipeId("r"))!!
+        assertEquals(listOf(0, 1, 2), back.pagePhotos.map { it.position })
+        back.pagePhotos.forEach { assertContentEquals(byteArrayOf(9, it.position.toByte()), fresh.images.read(it.path)) }
+
+        // Restored over a recipe changed since: both versions have the pages.
+        fresh.recipes.replace(back.copy(title = "Gratin dauphinois", updatedAt = Instant.fromEpochMilliseconds(9)))
+        fresh.exports.restore(whole, fresh.images::read, fresh.images::write)
+        assertEquals(listOf(3, 3), fresh.recipes.all().map { it.pagePhotos.size })
+        assertEquals(6, fresh.recipes.all().flatMap { r -> r.pagePhotos.map { it.path } }.toSet().size)
+
+        // A page that never reached a phone is put back beside the others, under its own number.
+        val partly = Library()
+        partly.recipes.save(phone.recipes.find(RecipeId("r"))!!.copy(pagePhotos = listOf(PagePhoto(1, "here"))))
+        partly.exports.restore(whole, partly.images::read, partly.images::write)
+        assertEquals(listOf(0, 1, 2), partly.recipes.pagesOf(RecipeId("r")).map { it.position })
+        assertEquals("here", partly.recipes.pagesOf(RecipeId("r"))[1].path)
+        phone.recipes.save(recipe("lone", "Lone").copy(pagePhotos = listOf(PagePhoto(1, pages[1].path))))
+        val third = Library()
+        third.exports.restore(phone.exports.export("1", 5, phone.images::read), third.images::read, third.images::write)
+        assertEquals(listOf(1), third.recipes.pagesOf(RecipeId("lone")).map { it.position })
+
+        val sent = phone.exports.exportOne(RecipeId("r"), "1", 5, phone.images::read)!!
+        assertTrue(StoredZip.read(sent).keys.none { it.startsWith("media/") })
+    }
+
+    @Test
+    fun `a newer version with one page of two does not take the other away`() {
+        val one = Library(); val two = Library()
+        val pages = List(2) { PagePhoto(it, one.images.write(pagePhotoName("r", it), byteArrayOf(9, it.toByte()))) }
+        one.recipes.save(recipe("r", "Gratin").copy(pagePhotos = pages))
+        two.recipes.save(recipe("r", "Gratin dauphinois").copy(
+            updatedAt = Instant.fromEpochMilliseconds(9_000_000_000_000), pagePhotos = listOf(PagePhoto(0, two.images.write("r-page0", byteArrayOf(9, 0)))),
+        ))
+        one.exports.restore(two.exports.export("1", 5, two.images::read), one.images::read, one.images::write)
+        assertEquals("Gratin dauphinois", one.recipes.find(RecipeId("r"))!!.title)
+        assertEquals(listOf(0, 1), one.recipes.pagesOf(RecipeId("r")).map { it.position })
+    }
+
+    @Test
+    fun `a picture that goes during an export is taken from elsewhere, or the export says it failed`() {
+        val phone = Library()
+        phone.recipes.save(recipe("a", "A").copy(imagePath = phone.images.write("a", byteArrayOf(1, 2, 3))))
+        phone.recipes.save(recipe("b", "B").copy(imagePath = phone.images.write("b", byteArrayOf(1, 2, 3))))
+        val gone = phone.recipes.find(RecipeId("b"))!!.imagePath!!
+        var reads = 0
+        val zip = phone.exports.export("1", 5) { path -> if (path == gone && ++reads > 1) null else phone.images.read(path) }
+        val fresh = Library()
+        fresh.exports.restore(zip, fresh.images::read, fresh.images::write)
+        fresh.recipes.all().forEach { assertContentEquals(byteArrayOf(1, 2, 3), fresh.images.read(it.imagePath!!)) }
+        var all = 0
+        assertFailsWith<IllegalStateException> { phone.exports.export("1", 5) { path -> if (++all > 2) null else phone.images.read(path) } }
+    }
+
+    @Test
+    fun `restoring reads a large file in pieces`() {
+        val phone = Library()
+        repeat(30) { n -> phone.recipes.save(recipe("r$n", "Recipe $n").copy(imagePath = phone.images.write("r$n", ByteArray(60_000) { b -> (b * (n + 1)).toByte() }))) }
+        val zip = phone.exports.export("1", 5, phone.images::read)
+        var largest = 0
+        val file = object : FileBytes {
+            override val size = zip.size.toLong()
+            override fun read(from: Long, length: Int) = zip.copyOfRange(from.toInt(), from.toInt() + length).also { largest = maxOf(largest, length) }
+        }
+        val fresh = Library()
+        assertTrue(fresh.exports.isExport(file))
+        fresh.exports.restore(file, fresh.images::read, fresh.images::write)
+        assertEquals(30, fresh.recipes.all().size)
+        assertTrue(largest < 200_000, "$largest at once of ${zip.size}")
+    }
+
+    @Test
+    fun `an export never holds more than one picture`() {
+        val phone = Library()
+        repeat(40) { n ->
+            phone.recipes.save(recipe("r$n", "Recipe $n").copy(pagePhotos = List(2) { PagePhoto(it, phone.images.write("r$n-$it", ByteArray(50_000) { b -> (b * (n * 2 + it + 1)).toByte() })) }))
+        }
+        var largest = 0
+        var total = 0L
+        phone.exports.exportTo("1", 5, phone.images::read) { largest = maxOf(largest, it.size); total += it.size }
+        assertTrue(total > 4_000_000, "$total")
+        assertTrue(largest < 200_000, "$largest at once")
+    }
 
     @Test
     fun `sha256 agrees with the platform at every length the padding cares about`() {

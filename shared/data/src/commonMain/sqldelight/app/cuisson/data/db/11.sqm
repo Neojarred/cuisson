@@ -1,0 +1,11 @@
+-- Version 11 to version 12.
+--
+-- Photographs of the printed pages a recipe was read from, in the order they were taken. They are
+-- what the recipe says, kept as it was printed, and never its picture. See ADR-0007.
+
+CREATE TABLE recipe_page (
+    recipe_id           TEXT    NOT NULL,
+    position            INTEGER NOT NULL,
+    path                TEXT    NOT NULL,
+    PRIMARY KEY (recipe_id, position)
+);

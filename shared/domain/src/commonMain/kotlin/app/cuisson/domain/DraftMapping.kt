@@ -20,6 +20,7 @@ fun DraftRecipe.toRecipe(id: String, now: Instant, untitled: String = "Untitled 
     source = Source(
         kind = when {
             tier == ExtractionTier.CAPTION -> SourceKind.SOCIAL
+            tier == ExtractionTier.PHOTO -> SourceKind.PHOTO
             sourceUrl != null -> SourceKind.WEB
             else -> SourceKind.PASTED_TEXT
         },

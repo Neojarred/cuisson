@@ -46,7 +46,8 @@ internal class Merged(
     val more: Boolean,
 )
 
-internal data class PictureNeed(val recipe: String, val kind: String, val name: String)
+/** [position] tells one printed page from the next. A recipe has only one of any other picture. */
+internal data class PictureNeed(val recipe: String, val kind: String, val name: String, val position: Int = 0)
 
 /**
  * Works out what this device's library should become, from what it knows, what is in the library
@@ -93,6 +94,7 @@ internal fun merge(
      * there is what the last exchange left there.
      */
     fun unseenUses(key: String): Vector = children[key].orEmpty()
+        .filter { it.substringBefore('/') in SyncRecords.USES }
         .mapNotNull { before[it]?.takeIf { row -> !row.deleted && row.local == "" }?.vector }
         .fold(emptyMap<String, Int>()) { all, vector -> all.added(vector) }
 
@@ -129,6 +131,17 @@ internal fun merge(
         if (key.substringBefore('/') in SyncRecords.USES) parents.forEach { parent ->
             // Read from rows, because several things may have been done with it.
             if (parent in before && parent in library) rows[parent]?.let { rows[parent] = it.copy(used = it.used.bumpedBy(me)) }
+        }
+    }
+
+    // The pages of a recipe are deleted together, on a phone that may not have received them all.
+    // One that never arrived here is meant too, or it would turn up the day after.
+    rows.keys.filter { key ->
+        key.startsWith("${SyncRecords.PAGE}/") && key !in library && rows.getValue(key).deleted && before[key]?.deleted == false &&
+            before[key]?.local != ""
+    }.map { it.substringBeforeLast('/') + "/" }.toSet().forEach { pages ->
+        if (library.keys.none { it.startsWith(pages) }) before.filterKeys { it.startsWith(pages) }.forEach { (key, row) ->
+            if (!row.deleted && row.local == "") rows[key] = row.copy(gone = row.vector.with(row.gone), taken = "")
         }
     }
 
@@ -182,9 +195,7 @@ internal fun merge(
                             if ("${SyncRecords.RECIPE}/${copy.id}" !in rows) {
                                 copies++
                                 val text = SyncRecords.JSON.encodeToString(ExportRecipe.serializer(), copy)
-                                val beside = SyncRecords.BESIDES.mapNotNull { kind ->
-                                    library["$kind/${key.substringAfter('/')}"]?.let { "$kind/${copy.id}" to it }
-                                }
+                                val beside = SyncRecords.beside(library, key.substringAfter('/'), copy.id)
                                 (beside + ("${SyncRecords.RECIPE}/${copy.id}" to text)).forEach { (copyKey, copyText) ->
                                     val copyHash = recordHash(copyText)
                                     made[copyHash] = copyText

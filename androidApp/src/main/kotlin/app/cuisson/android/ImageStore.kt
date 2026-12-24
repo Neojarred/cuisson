@@ -6,6 +6,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import app.cuisson.data.SyncPictures
+import app.cuisson.data.pagePhotoName
 import app.cuisson.data.userImageName
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -129,6 +130,16 @@ class ImageStore(context: Context) : SyncPictures {
         deleteOwn(recipeId)
         write(name, bytes)
     }.getOrNull()
+
+    /**
+     * Keeps the photo of a printed page. Smaller than what was read, and still sharp enough to
+     * check a quantity on.
+     */
+    fun writePage(recipeId: String, position: Int, photo: File): String? {
+        val picture = PageReading.open(resolver, Uri.fromFile(photo), longest = 2000) ?: return null
+        val bytes = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        return write(pagePhotoName(recipeId, position), bytes)
+    }
 
     fun deleteOwn(recipeId: String) {
         directory.listFiles { file -> file.name.startsWith(userImageName(recipeId)) }

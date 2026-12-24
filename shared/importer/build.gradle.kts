@@ -36,6 +36,10 @@ kotlin {
         appleMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }
+        // Runs the models that read a page, so that reading one can be tested without a phone.
+        jvmTest.dependencies {
+            implementation(libs.onnxruntime.jvm)
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.ktor.client.mock)

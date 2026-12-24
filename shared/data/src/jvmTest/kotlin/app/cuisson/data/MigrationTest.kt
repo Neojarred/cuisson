@@ -166,6 +166,27 @@ class MigrationTest {
         assertEquals(1, shopping.selectAliases().executeAsList().size)
     }
 
+    /** Version 12: the printed pages a recipe was read from. */
+    @Test
+    fun `a version 1 recipe can be given pages and is deleted with them`() {
+        val driver = driver()
+        version1.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach { driver.execute(null, "$it;", 0) }
+        driver.execute(null, "INSERT INTO recipe (id, title, source_kind, extraction_tier, created_at, updated_at) VALUES ('r', 'Daube', 'WEB', 'STRUCTURED', 1, 1);", 0)
+        CuissonDatabase.Schema.migrate(driver, 1L, CuissonDatabase.Schema.version)
+        val database = CuissonDatabase(driver)
+        val repository = RecipeRepository(database).also { it.ensureUnfiled() }
+        val id = app.cuisson.domain.RecipeId("r")
+        val pages = listOf(app.cuisson.domain.PagePhoto(0, "one"), app.cuisson.domain.PagePhoto(1, "two"))
+        repository.replace(repository.find(id)!!.copy(pagePhotos = pages))
+        assertEquals(pages, repository.find(id)!!.pagePhotos)
+        assertEquals(pages, repository.all().single().pagePhotos)
+        repository.replace(repository.find(id)!!.copy(title = "Daube de ma mère"))
+        repository.walkBack(id, repository.timeline(id).filterIsInstance<TimelineEvent.Changed>().single().id, 4)
+        assertEquals(pages, repository.find(id)!!.pagePhotos)
+        repository.delete(id)
+        assertEquals(0, database.recipeQueries.selectEveryPage().executeAsList().size)
+    }
+
     /** Version 9: tags, the Timeline, a photograph of one's own, settings. */
     @Test
     fun `a version 1 recipe can be tagged, changed, walked back and photographed`() {

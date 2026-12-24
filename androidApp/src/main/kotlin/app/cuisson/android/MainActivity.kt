@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         uri?.let {
             val exports = Cuisson.exports(this)
-            write(it) { readImage -> exports.export(appVersion(), System.currentTimeMillis(), readImage) }
+            write(it) { readImage, out -> exports.exportTo(appVersion(), System.currentTimeMillis(), readImage, out) }
         }
     }
 
@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         uri?.let {
             val recipes = Cuisson.repository(this)
-            write(it) { readImage -> libraryAsMarkdown(recipes.all(), Locale.getDefault().language, readImage) }
+            write(it) { readImage, out -> libraryAsMarkdown(recipes.all(), Locale.getDefault().language, readImage, out) }
         }
     }
 
@@ -295,7 +295,7 @@ class MainActivity : ComponentActivity() {
                             val now = repository.find(open.id) ?: edited
                             repository.replace(
                                 edited.copy(
-                                    imagePath = now.imagePath, userImagePath = now.userImagePath,
+                                    imagePath = now.imagePath, userImagePath = now.userImagePath, pagePhotos = now.pagePhotos,
                                     chapterId = now.chapterId, tags = now.tags,
                                 )
                             )
@@ -341,6 +341,12 @@ class MainActivity : ComponentActivity() {
                                 pickPhoto.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
+                            }
+                        },
+                        onDeletePages = {
+                            changing {
+                                repository.deletePages(open.id, System.currentTimeMillis())
+                                open.pagePhotos.forEach { File(it.path).delete() }
                             }
                         },
                         onRemovePhoto = {
@@ -584,13 +590,18 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Puts what [make] builds where the user said, and says how it went. */
-    private fun write(uri: Uri, make: ((String) -> ByteArray?) -> ByteArray) {
+    private fun write(uri: Uri, make: ((String) -> ByteArray?, (ByteArray) -> Unit) -> Unit) {
         val recipes = Cuisson.repository(this)
         Cuisson.background.launch {
             val message = runCatching {
-                val bytes = make { path -> File(path).takeIf { it.isFile }?.readBytes() }
-                val stream = contentResolver.openOutputStream(uri) ?: error("no stream")
-                stream.use { it.write(bytes) }
+                fun once() {
+                    val stream = contentResolver.openOutputStream(uri, "wt") ?: error("no stream")
+                    stream.buffered().use { out ->
+                        make({ path -> File(path).takeIf { it.isFile }?.readBytes() }, out::write)
+                    }
+                }
+                // Changing a picture in the middle of it spoils the file, so it is written again.
+                try { once() } catch (e: IllegalStateException) { once() }
                 words.exported(recipes.count().toInt())
             }.getOrElse { words.exportFailed }
             runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() }
@@ -643,8 +654,15 @@ class MainActivity : ComponentActivity() {
         val images = ImageStore(applicationContext)
         Cuisson.background.launch {
             val message = try {
-                val bytes = contentResolver.readWhole(uri)
-                if (!exports.isExport(bytes)) {
+                val report = contentResolver.inPieces(uri, cacheDir) { file ->
+                    if (!exports.isExport(file)) null
+                    else exports.restore(
+                        file,
+                        readImage = { path -> File(path).takeIf { it.isFile }?.readBytes() },
+                        writeImage = images::write,
+                    )
+                }
+                if (report == null) {
                     // Another app's file, then. The import screen reads those, and says so
                     // when it cannot.
                     runOnUiThread {
@@ -655,11 +673,6 @@ class MainActivity : ComponentActivity() {
                     }
                     return@launch
                 }
-                val report = exports.restore(
-                    bytes,
-                    readImage = { path -> File(path).takeIf { it.isFile }?.readBytes() },
-                    writeImage = images::write,
-                )
                 if (show) report.recipes.singleOrNull()?.let { runOnUiThread { openId = it } }
                 words.restored(report.added, report.updated, report.keptAsCopies)
             } catch (e: ExportException) {
@@ -670,6 +683,8 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (e: Exception) {
                 words.fileUnread
+            } catch (e: OutOfMemoryError) {
+                words.fileTooLarge
             }
             runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() }
         }

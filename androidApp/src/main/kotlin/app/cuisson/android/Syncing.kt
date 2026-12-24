@@ -185,7 +185,7 @@ internal object Syncing {
                 }
             }
             ImageStore(context).sweep {
-                Cuisson.repository(context).all().flatMap { listOfNotNull(it.imagePath, it.userImagePath) }
+                Cuisson.repository(context).all().flatMap { listOfNotNull(it.imagePath, it.userImagePath) + it.pagePhotos.map { page -> page.path } }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

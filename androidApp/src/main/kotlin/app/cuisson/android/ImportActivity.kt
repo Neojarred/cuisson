@@ -1,5 +1,6 @@
 package app.cuisson.android
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -8,10 +9,11 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import app.cuisson.data.SavedSource
 import app.cuisson.domain.DraftRecipe
@@ -25,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 import kotlin.time.Clock
 
@@ -38,7 +41,10 @@ import kotlin.time.Clock
  */
 class ImportActivity : ComponentActivity() {
 
-    private var state by mutableStateOf<ImportState>(ImportState.AskingForUrl(""))
+    private val pageImport: PageImport by viewModels()
+    private var state: ImportState
+        get() = pageImport.state
+        set(value) { pageImport.state = value }
     private val imageStore by lazy { ImageStore(applicationContext) }
 
     /** The file being read, kept so that turning the phone reads it again. */
@@ -58,6 +64,16 @@ class ImportActivity : ComponentActivity() {
         reading = lifecycleScope.launch(block = block)
     }
 
+    private val takePhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val file = pageImport.shot?.let(::File)
+        pageImport.shot = null
+        if (taken && file != null) pageImport.add(listOf(Uri.fromFile(file))) else file?.delete()
+    }
+
+    private val choosePages = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(PageImport.MOST_PAGES)
+    ) { pageImport.add(it) }
+
     private val openFile = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(::readFile) }
@@ -67,6 +83,9 @@ class ImportActivity : ComponentActivity() {
         val typed = savedInstanceState?.getStringArray(STATE_TYPED)
         val address = savedInstanceState?.getString(STATE_ADDRESS)
         when {
+            // The phone was turned, and the photos are where they were.
+            pageImport.underWay -> Unit
+            savedInstanceState != null && pageImport.restore(savedInstanceState) -> Unit
             savedInstanceState?.getString(STATE_FILE) != null ->
                 readFile(Uri.parse(savedInstanceState.getString(STATE_FILE)))
             typed != null -> state = ImportState.TypingText(typed[0], typed[1])
@@ -76,6 +95,7 @@ class ImportActivity : ComponentActivity() {
 
         setContent {
             CuissonTheme {
+                if (state is ImportState.Done) LaunchedEffect(Unit) { finish() }
                 ImportScreen(
                     state = state,
                     onUrlChanged = { state = ImportState.AskingForUrl(it) },
@@ -91,6 +111,14 @@ class ImportActivity : ComponentActivity() {
                     onOpenFile = { openFile.launch(arrayOf("*/*")) },
                     onChoose = { state = it },
                     onSaveFound = ::saveFound,
+                    onPhotograph = ::photograph,
+                    onChoosePages = {
+                        choosePages.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly, PageImport.MOST_PAGES, true)
+                        )
+                    },
+                    onPagesChanged = { state = ImportState.Pages(it) },
+                    onReadPages = pageImport::read,
                 )
             }
         }
@@ -107,6 +135,12 @@ class ImportActivity : ComponentActivity() {
         Syncing.now(this)
     }
 
+    /** Not when Android takes the screen away for its own reasons, because then it comes back. */
+    override fun onDestroy() {
+        if (isFinishing) pageImport.drop()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -116,6 +150,7 @@ class ImportActivity : ComponentActivity() {
     /** A recipe typed out by hand is the one thing here that cannot be fetched again. */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        pageImport.keep(outState)
         when (val now = state) {
             is ImportState.TypingText ->
                 outState.putStringArray(STATE_TYPED, arrayOf(now.title, now.body))
@@ -127,9 +162,16 @@ class ImportActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
+        reading?.cancel()
+        picture?.cancel()
+        pageImport.drop()
         if (!Cuisson.mayWrite(this)) {
             state = ImportState.ReadOnly
             return
+        }
+        photosFrom(intent)?.let {
+            state = ImportState.Pages(emptyList())
+            return pageImport.add(it)
         }
         fileFrom(intent)?.let { return readFile(it) }
         val shared = sharedTextFrom(intent)
@@ -154,6 +196,31 @@ class ImportActivity : ComponentActivity() {
         "SocketException", "NoRouteToHost", "UnresolvedAddress",
     ).any { reason.contains(it, ignoreCase = true) }
 
+    /** Photos shared from a gallery. Someone sending a picture here has photographed a recipe. */
+    @Suppress("DEPRECATION")
+    private fun photosFrom(intent: Intent?): List<Uri>? {
+        if (intent?.type?.startsWith("image/") != true) return null
+        return when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+            else -> null
+        }?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Hands over to the phone's own camera app, which needs no permission from the user. Cuisson
+     * never asks for the camera itself.
+     */
+    private fun photograph() {
+        val file = pageImport.newShot()
+        try {
+            takePhoto.launch(FileProvider.getUriForFile(this, "$packageName.files", file))
+        } catch (e: ActivityNotFoundException) {
+            pageImport.shot = null
+            Toast.makeText(this, words.noCamera, Toast.LENGTH_LONG).show()
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun fileFrom(intent: Intent?): Uri? = when (intent?.action) {
         Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM)
@@ -168,6 +235,10 @@ class ImportActivity : ComponentActivity() {
      * and Cook Entries, so it is passed on to the screen that does that.
      */
     private fun readFile(uri: Uri) {
+        if (contentResolver.getType(uri)?.startsWith("image/") == true) {
+            state = ImportState.Pages(emptyList())
+            return pageImport.add(listOf(uri))
+        }
         file = uri
         state = ImportState.ReadingFile
         val repository = Cuisson.repository(this)
@@ -175,8 +246,8 @@ class ImportActivity : ComponentActivity() {
         read {
             val next = withContext(Dispatchers.IO) {
                 try {
+                    if (contentResolver.inPieces(uri, cacheDir, exports::isExport)) return@withContext null
                     val bytes = contentResolver.readWhole(uri)
-                    if (exports.isExport(bytes)) return@withContext null
                     imageStore.clearStaging()
                     val now = Clock.System.now()
                     val found = mutableListOf<FoundItem>()
@@ -316,7 +387,7 @@ class ImportActivity : ComponentActivity() {
         picture = lifecycleScope.launch {
             val bytes = Cuisson.importPipeline.fetcher.fetchBytes(url) ?: return@launch
             val path = imageStore.writeStaging(bytes)
-            (state as? ImportState.Reviewing)?.let { state = it.copy(imagePath = path) }
+            (state as? ImportState.Reviewing)?.takeIf { it.draft.imageUrl == url }?.let { state = it.copy(imagePath = path) }
         }
     }
 
@@ -342,14 +413,17 @@ class ImportActivity : ComponentActivity() {
     }
 
     private fun save(draft: DraftRecipe) {
+        // A second tap before the screen has changed is not a second recipe.
+        val review = state as? ImportState.Reviewing ?: return
         val id = UUID.randomUUID().toString()
         val recipe = draft.toRecipe(id, Clock.System.now(), words.untitled)
         val repository = Cuisson.repository(this)
+        if (review.pages.isNotEmpty()) return pageImport.save(recipe, review)
         repository.saveAll(listOf(recipe))
 
         // The picture was already downloaded for the Review, so saving is a rename of
         // that exact file rather than of whatever is sitting in the staging slot.
-        val staged = (state as? ImportState.Reviewing)?.imagePath
+        val staged = review.imagePath
         imageStore.promoteStaged(staged, id)?.let { repository.setImagePath(recipe.id, it) }
 
         // Unless the download had not finished yet, in which case it continues on the
@@ -399,7 +473,25 @@ sealed interface ImportState {
         val draft: DraftRecipe,
         val clean: Boolean,
         val imagePath: String? = null,
+        /** The photographed pages it was read from. */
+        val pages: List<String> = emptyList(),
     ) : ImportState
+
+    /** Photos of printed pages, being put in order or being read. */
+    data class Pages(
+        val paths: List<String>,
+        val reading: Boolean = false,
+        /** More photos are being copied in, so the list is not to be changed or read yet. */
+        val adding: Boolean = false,
+        /** What did not go in, and why. */
+        val problem: String? = null,
+    ) : ImportState
+
+    /** [id] was chosen once, so that being asked twice cannot make two recipes. */
+    data class Saving(val id: RecipeId, val review: Reviewing) : ImportState
+
+    /** Saved, with nothing left to show. */
+    data object Done : ImportState
 
     data object ReadingFile : ImportState
 

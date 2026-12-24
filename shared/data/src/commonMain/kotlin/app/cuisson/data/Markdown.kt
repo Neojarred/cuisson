@@ -14,21 +14,23 @@ fun libraryAsMarkdown(
     recipes: List<Recipe>,
     language: String,
     readImage: (String) -> ByteArray?,
-): ByteArray {
+    write: (ByteArray) -> Unit,
+) {
     val taken = mutableSetOf<String>()
-    val files = mutableListOf<Pair<String, ByteArray>>()
+    val images = mutableSetOf<String>()
+    val files = mutableListOf<StoredZip.Entry>()
     recipes.forEach { recipe ->
         val name = fileName(recipe.title, taken)
-        val pictures = listOfNotNull(recipe.userImagePath, recipe.imagePath)
-            .mapNotNull(readImage)
-            .mapIndexed { index, bytes ->
-                val path = "images/$name${if (index == 0) "" else " ${index + 1}"}.${extension(bytes)}"
-                files += path to bytes
-                path
+        val pictures = (listOfNotNull(recipe.userImagePath, recipe.imagePath) + recipe.pagePhotos.map { it.path })
+            .mapNotNull { stored -> readImage(stored)?.let { stored to extension(it) } }
+            .mapIndexed { index, (stored, kind) ->
+                // "Crêpes" with two pictures and a recipe called "Crêpes 2" want the same name.
+                val picture = fileName(if (index == 0) name else "$name ${index + 1}", images)
+                "images/$picture.$kind".also { path -> files += StoredZip.Entry(path) { readImage(stored) ?: error("a picture went during the export") } }
             }
-        files += "$name.md" to recipeAsMarkdown(recipe, language, pictures).encodeToByteArray()
+        files += StoredZip.Entry("$name.md") { recipeAsMarkdown(recipe, language, pictures).encodeToByteArray() }
     }
-    return StoredZip.write(files)
+    StoredZip.writeTo(files, write)
 }
 
 internal fun recipeAsMarkdown(recipe: Recipe, language: String, pictures: List<String>): String = buildString {

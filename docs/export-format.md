@@ -58,6 +58,7 @@ The top level holds `recipes`, `cookbooks`, `cookEntries`, `changes`, `shoppingL
 | `sourceNotes` | The publisher's own notes, with the label they gave each one. |
 | `tags` | The user's tags on the recipe. |
 | `userImage` | The entry under `media/` holding a photograph the user took. `image` is the publisher's. |
+| `pages` | Photographs of the printed pages the recipe was read from. Each has `image`, its entry under `media/`, and `position`, counted from 0. Empty for a recipe that did not come from a photograph. |
 
 An ingredient line has `rawText`, which is the line exactly as its publisher wrote it,
 and `amendment`, which is present only when the user rewrote the line. Both are always
@@ -118,7 +119,8 @@ unshopped.
 Restoring adds to what is already on the phone. It never deletes anything.
 
 - A recipe the phone does not have is added.
-- A recipe on both, unchanged since, is left alone.
+- A recipe on both, unchanged since, is left alone, except that a printed page the phone lacks is
+  added.
 - A recipe on both, with different changes, keeps the more recently changed version in
   its place. The other version is kept beside it, with "(copy)" after its title.
 - Cookbooks, chapters, cooking records, changes, shopping lists and corrections are added where
@@ -130,8 +132,8 @@ restored.
 ## A file with one recipe in it
 
 Sharing a recipe with somebody else's Cuisson makes the same kind of file holding that recipe
-and nothing more. It leaves out the publisher's picture and notes, which are not the user's to
-pass on, and the user's own note, tags and cooking record, which are theirs alone. Opening it
+and nothing more. It leaves out the publisher's picture and notes and any photograph of a printed
+page, which are not the user's to pass on, and the user's own note, tags and cooking record, which are theirs alone. Opening it
 follows the rules above.
 
 ## Recipes as Markdown

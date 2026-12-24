@@ -14,6 +14,9 @@ because that is still private use, and it is excluded from anything sent to anot
 person. A user image is a photograph the user took of their own cooking: it belongs to
 them and carries no restriction.
 
+A photograph the user took of a printed cookbook page is theirs to have taken and not theirs to
+pass on, so it follows the rule for source images. It is never shown as the recipe's picture.
+
 Any feature that would upload, host or share a source image is outside the exception and
 must not be built. The absence of a server, per ADR-0001, already makes this hard to do by
 accident, which is a happy side effect rather than the reason.

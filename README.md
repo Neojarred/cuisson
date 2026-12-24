@@ -9,9 +9,9 @@ Cuisson is a placeholder name.
 Most recipe sites already publish their recipes as machine-readable data, because search
 engines require it. Cuisson reads that directly, so importing a recipe from a URL is
 parsing rather than guesswork: exact, instant, offline afterwards, and incapable of
-inventing an ingredient that was not on the page. A language model is involved only for
-things with no structure to read, such as a photograph of a cookbook page, and never for a
-URL.
+inventing an ingredient that was not on the page. No language model is involved. A photograph
+of a cookbook page is read on the phone too, by three small models that turn print into text
+and do nothing else.
 
 Nothing is sent anywhere. There is no server, no account and no analytics. Pages are
 fetched by your phone, from your address, the way a browser does. If you turn on syncing
@@ -19,8 +19,10 @@ it writes to storage you already own.
 
 ## Status
 
-Early. The repository currently holds the domain model, the database schema and a screen
-that renders one recipe. Nothing is importable yet.
+Not released. It imports from links, video captions, pasted text, photographs of printed pages
+and files from other recipe apps. It has cookbooks, search, editing, scaling, Cook Mode with
+timers, shopping lists, an Export File and syncing with a WebDAV folder. The interface is in
+English and French, and nobody has designed it yet.
 
 ## Principles
 

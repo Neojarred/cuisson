@@ -2,6 +2,10 @@ package app.cuisson.importer
 
 import app.cuisson.domain.DraftRecipe
 import app.cuisson.domain.ExtractionTier
+import app.cuisson.domain.ExtractionWarning
+import app.cuisson.domain.SourceNote
+import app.cuisson.importer.print.PageLayout
+import app.cuisson.importer.print.PrintedPage
 import com.fleeksoft.ksoup.Ksoup
 
 /**
@@ -42,6 +46,21 @@ class ImportPipeline(val fetcher: RecipeFetcher) {
      */
     fun fromText(text: String, title: String? = null): ImportOutcome =
         ImportOutcome.NeedsWork(TextRecipeParser.parse(text, title))
+
+    /**
+     * Printed pages, in the order they were photographed.
+     *
+     * [PageLayout] says which line is what, from where it stands and how large it is, and by the
+     * same rules as pasted text where that says nothing.
+     * What was hard to make out is marked, because a wrong amount looks like a right one.
+     */
+    fun fromPages(pages: List<PrintedPage>): ImportOutcome {
+        val read = PageLayout.read(pages)
+        val draft = TextRecipeParser.sorted(read)
+        return ImportOutcome.NeedsWork(
+            if (pages.any { it.poor }) draft.copy(warnings = draft.warnings + ExtractionWarning.PAGE_HARD_TO_READ) else draft
+        )
+    }
 
     fun fromHtml(html: String, sourceUrl: String?): ImportOutcome {
         val structured = StructuredExtractor.extract(html, sourceUrl)

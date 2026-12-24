@@ -6,6 +6,7 @@ import app.cuisson.domain.DraftStep
 import app.cuisson.domain.ExtractionTier
 import app.cuisson.domain.ExtractionWarning
 import app.cuisson.domain.SourceNote
+import app.cuisson.importer.print.PageText
 
 /**
  * Reads a recipe out of plain text somebody typed or pasted.
@@ -52,10 +53,15 @@ object TextRecipeParser {
                 continue
             }
             // "Ingredients (serves 4):" and "Ingredients: 2 eggs, salt" say two things at once.
+            // "Préparation : 20 min" says how long, and is not where the method starts.
+            val timed = timingsIn(line) != null
             headingWithMore(line)?.let { (heading, rest) ->
-                section = heading
-                group = null
-                line = rest
+                // Unless it comes after the list, where it is both.
+                if (!timed || section != Section.METHOD && ingredients.isNotEmpty()) {
+                    section = heading
+                    group = null
+                }
+                if (!timed) line = rest
             }
             if (caption && (addressIn(line) != null || repeatsTitle(line, title))) {
                 if (addressIn(line) != null) notes += line
@@ -71,7 +77,7 @@ object TextRecipeParser {
             ) section = Section.UNKNOWN
 
             val facts = timingsIn(line)
-            if (facts != null) { minutes += facts; continue }
+            if (facts != null) { facts.forEach { (timing, value) -> minutes.getOrPut(timing) { value } }; continue }
             val said = if (caption) line.substringBefore(" \u00b7 ") else line
             val count = servingsIn(said)
             if (count != null && servings == null) {
@@ -126,6 +132,79 @@ object TextRecipeParser {
             warnings = warnings,
         )
     }
+
+    /** The recipe on a page whose lines are already sorted, so that nothing is sorted twice. */
+    internal fun sorted(page: PageText): DraftRecipe {
+        var servings: String? = null
+        val minutes = mutableMapOf<Timing, Int>()
+        val notes = page.notes.toMutableList()
+        page.facts.forEach { fact ->
+            val times = timingsIn(fact)
+            val count = servingsIn(fact)
+            when {
+                times != null -> times.forEach { (timing, value) -> if (minutes.getOrPut(timing) { value } != value) notes += fact }
+                // Printed in capitals for the look of the page. "4 PERSONNES" beside a button is shouting.
+                servings == null && count != null -> servings = if (count.none(Char::isLowerCase)) count.lowercase() else count
+                !count.equals(servings, ignoreCase = true) -> notes += fact
+            }
+        }
+        val ingredients = mutableListOf<DraftIngredient>()
+        val steps = mutableListOf<DraftStep>()
+        var group: String? = null
+        page.ingredients.forEach { line ->
+            if (line.heading) group = line.text.takeUnless { INTRODUCTION.containsMatchIn(it) }
+            else listed(line.text).forEach { ingredients += DraftIngredient(it, group, unsure = line.unsure) }
+        }
+        group = null
+        page.steps.forEach { line ->
+            if (line.heading) group = line.text else steps += DraftStep(stripNumbering(line.text), group, unsure = line.unsure)
+        }
+        return DraftRecipe(
+            title = page.title,
+            servingsText = servings,
+            prepMinutes = minutes[Timing.PREP],
+            cookMinutes = minutes[Timing.COOK],
+            totalMinutes = minutes[Timing.TOTAL] ?: minutes.values.sum().takeIf { it > 0 },
+            ingredientLines = ingredients,
+            steps = steps,
+            sourceNotes = notes.map { SourceNote(label = null, text = it) },
+            tier = ExtractionTier.PHOTO,
+            warnings = listOfNotNull(
+                ExtractionWarning.NO_TITLE.takeIf { page.title.isBlank() },
+                ExtractionWarning.NO_INGREDIENTS.takeIf { ingredients.isEmpty() },
+                ExtractionWarning.NO_STEPS.takeIf { steps.isEmpty() },
+            ),
+        )
+    }
+
+    /** The "pour 4 personnes" of "Ingrédients pour 4 personnes". */
+    internal fun ingredientsFor(line: String): String? =
+        INGREDIENTS_FOR.find(line.trim(' ', ':', '.'))?.groupValues?.get(1)?.takeIf { servingsIn(it) != null }
+
+    internal enum class Named { INGREDIENTS, METHOD }
+
+    /** Which half of a recipe a line is the heading of, if it is one. */
+    internal fun partNamed(line: String): Named? = when (headingFor(line)) {
+        Section.INGREDIENTS -> Named.INGREDIENTS
+        Section.METHOD -> Named.METHOD
+        else -> null
+    }
+
+    internal fun startsWithAmount(line: String): Boolean =
+        STARTS_WITH_AMOUNT.containsMatchIn(stripBullet(line)) && !NUMBERED_LINE.containsMatchIn(stripBullet(line))
+
+    /** "Ingrédients : 250 g de farine, 3 œufs", as what it is the heading of and what follows. */
+    internal fun partAndRest(line: String): Pair<Named, String>? {
+        if (timingsIn(line) != null) return null
+        val (section, rest) = headingWithMore(line) ?: return null
+        return (if (section == Section.INGREDIENTS) Named.INGREDIENTS else Named.METHOD) to rest
+    }
+
+    /** "1 poulet, 4 oignons, 2 gousses d'ail" is a list, however long it is. */
+    internal fun isRunOfIngredients(line: String): Boolean = startsWithAmount(line) && listed(line).size > 1
+
+    /** Whether a line says only how many it is for or how long it takes. */
+    internal fun isFact(line: String): Boolean = timingsIn(line) != null || servingsIn(line) != null
 
     /** For each line, whether the paragraph it is in states an amount of something. */
     private fun blocksWithAmounts(lines: List<String>): List<Boolean> {
@@ -207,6 +286,7 @@ object TextRecipeParser {
         .dropLastWhile { it.isWhitespace() || it.isSurrogate() || it.category in DECORATION }
 
     private fun headingWithMore(line: String): Pair<Section, String>? {
+        ingredientsFor(line)?.let { return Section.INGREDIENTS to it }
         val match = HEADING_AND_REST.find(line) ?: return null
         val heading = headingFor(match.groupValues[1]) ?: return null
         val rest = match.groupValues[2].trim(' ', '(', ')', ':', '-', '\u2013')
@@ -225,7 +305,7 @@ object TextRecipeParser {
         (line.endsWith(':') || line.endsWith(":-")) && line.length < 50 && line.none { it.isDigit() }
 
     private fun servingsIn(line: String): String? =
-        SERVINGS.find(line)?.let { (it.groupValues[1] + " " + it.groupValues[2]).trim() }
+        (SERVINGS.find(line) ?: PORTIONS.find(line))?.let { (it.groupValues[1] + " " + it.groupValues[2]).trim() }
 
     private enum class Timing { PREP, COOK, TOTAL }
 
@@ -300,7 +380,7 @@ object TextRecipeParser {
     )
 
     private val STARTS_WITH_AMOUNT = Regex(
-        """^\s*(\d+([.,/]\d+)?|[½¼¾⅓⅔⅛⅜⅝⅞]|une?|deux|trois|quatre|a|an)\b""",
+        """^\s*(?:(?:\d+(?:[.,/]\d+)?(?:kg|g|mg|ml|cl|dl|l|oz|lb|tsp|tbsp)?|une?|deux|trois|quatre|a|an)\b|[½¼¾⅓⅔⅛⅜⅝⅞])""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -318,6 +398,8 @@ object TextRecipeParser {
 
     private val HEADING_AND_REST = Regex("^($HEADING_WORDS)\\s*(?=[(:\u2013-])(.+)$", RegexOption.IGNORE_CASE)
 
+    private val INGREDIENTS_FOR = Regex("^ingr[eé]dients?\\s+((?:pour|for)\\s+\\d.*)$", RegexOption.IGNORE_CASE)
+
     private val INLINE_HEADING = Regex("(?<=\\S)\\s+(?:$HEADING_WORDS)\\s*:", RegexOption.IGNORE_CASE)
 
     private val INLINE_NUMBER = Regex("\\s\\d{1,2}[.)]\\s+(?=\\p{L})")
@@ -330,12 +412,18 @@ object TextRecipeParser {
 
     /** "Pour 4 personnes" counts people. "Pour 200 ml milk" is English, and a step. */
     private val SERVINGS = Regex(
-        "^(?:serves|servings|makes|yields?|pour(?=[^\\p{L}]*(?:\u00e0 \\d+ )?(?:personnes?|pers|parts?|portions?|convives|pi\u00e8ces)\\b)|portions?)\\s*[:-]?\\s*(\\d+(?:\\s*(?:[-\u2013]|to|\u00e0)\\s*\\d+)?)\\s*([\\p{L} ]{0,24})\\.?$",
+        "^(?:serves|servings|for(?=\\s+\\d+(?:\\s*[-\u2013]\\s*\\d+)?\\s+(?:people|persons|servings)\\b)|makes|yields?|pour(?=[^\\p{L}]*(?:\u00e0 \\d+ )?(?:personnes?|pers|parts?|portions?|convives|pi\u00e8ces|(?:petite?s? )?(?:cr\u00eapes|gaufres|blinis|cookies|biscuits|sabl\u00e9s|muffins|madeleines|brioches|pains|verrines|tartelettes|pots|bocaux|verres|beignets|macarons))\\b)|portions?)\\s*[:-]?\\s*(\\d+(?:\\s*(?:[-\u2013]|to|\u00e0)\\s*\\d+)?)\\s*([\\p{L} ]{0,24})\\.?$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The same without a word in front, as cookbooks print it. */
+    private val PORTIONS = Regex(
+        "^(\\d+(?:\\s*(?:[-\u2013]|to|\u00e0)\\s*\\d+)?)\\s+(personnes|pers|parts|portions|convives|servings|people)\\.?$",
         RegexOption.IGNORE_CASE,
     )
 
     private val TIMING = Regex(
-        "^((?:temps de )?(?:prep(?:aration)?|pr[eé]p(?:aration)?|cook(?:ing)?|cuisson|bake|total)(?: time)?)\\s*:?\\s*" +
+        "^((?:temps (?:de )?)?(?:prep(?:aration)?|pr[eé]p(?:aration)?|cook(?:ing)?|cuisson|bake|total)(?: time)?)\\s*:?\\s*" +
             "(\\d[\\d .,]*(?:h|m|hours?|hrs?|heures?|minutes?|mins?|mn)\\b[\\w ]{0,14})$",
         RegexOption.IGNORE_CASE,
     )

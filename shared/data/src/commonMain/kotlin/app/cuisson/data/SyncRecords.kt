@@ -34,7 +34,7 @@ internal class Records(val texts: Map<String, String>, val dates: Map<String, Lo
  * The library as separate records, each under a key, and back.
  *
  * Everything the user made is here once, in pieces as small as what one person changes at a time.
- * A recipe's words, its tags, where it is filed and its pictures are five records, so tagging it
+ * A recipe's words, its tags, where it is filed and each of its pictures are separate records, so tagging it
  * on one phone and rewriting a step on another is not a clash.
  *
  * Ticks are not here. They belong to whoever is standing in the shop, and so does which list was
@@ -78,6 +78,9 @@ internal class SyncRecords(
             if (recipe.tags.isNotEmpty()) add("$TAGS/$id", SyncTags.serializer(), SyncTags(recipe.tags.sorted()), at)
             recipe.imagePath?.let(picture)?.let { add("$PICTURE/$id", SyncPicture.serializer(), SyncPicture(it), at) }
             recipe.userImagePath?.let(picture)?.let { add("$PHOTO/$id", SyncPicture.serializer(), SyncPicture(it), at) }
+            recipe.pagePhotos.forEach { page ->
+                picture(page.path)?.let { add("$PAGE/$id/${page.position}", SyncPicture.serializer(), SyncPicture(it), at) }
+            }
         }
         recipeQueries.selectAllCookEntries().executeAsList().forEach {
             add(
@@ -135,6 +138,7 @@ internal class SyncRecords(
                     imagePath = before?.imagePath,
                     chapterId = before?.chapterId,
                     userImagePath = before?.userImagePath,
+                    pagePhotos = before?.pagePhotos.orEmpty(),
                 ).copy(tags = before?.tags.orEmpty(), updatedAt = Instant.fromEpochMilliseconds(at))
                 // Not through replace(), which would write on the Timeline here what is already
                 // on its way from the device that made the change.
@@ -154,6 +158,10 @@ internal class SyncRecords(
             }
             PICTURE -> pictureIn(key, text)?.let(picture)?.let { syncQueries.setPublisherPicture(it, first) }
             PHOTO -> pictureIn(key, text)?.let(picture)?.let { syncQueries.setOwnPicture(it, first) }
+            PAGE -> pictureIn(key, text)?.let(picture)?.let { path ->
+                key.substringAfterLast('/').toLongOrNull()?.let { recipeQueries.putPage(first, it, path) }
+                syncQueries.nudge(first)
+            }
             COOK -> JSON.decodeFromString(ExportCookEntry.serializer(), text).let {
                 syncQueries.takeCookEntry(it.id, it.recipeId, it.cookedAt, it.rating, it.note)
             }
@@ -201,6 +209,7 @@ internal class SyncRecords(
             TAGS -> { recipeQueries.deleteTagsOf(rest); syncQueries.nudge(rest) }
             PICTURE -> syncQueries.setPublisherPicture(null, rest)
             PHOTO -> syncQueries.setOwnPicture(null, rest)
+            PAGE -> { second.toLongOrNull()?.let { recipeQueries.deletePage(first, it) }; syncQueries.nudge(first) }
             COOK -> syncQueries.dropCookEntry(second)
             CHANGE -> syncQueries.dropChange(second)
             COOKBOOK -> syncQueries.dropCookbook(rest)
@@ -233,6 +242,7 @@ internal class SyncRecords(
         const val TAGS = "tags"
         const val PICTURE = "picture"
         const val PHOTO = "photo"
+        const val PAGE = "page"
         const val COOK = "cook"
         const val CHANGE = "change"
         const val COOKBOOK = "cookbook"
@@ -258,7 +268,7 @@ internal class SyncRecords(
         val ORDER: Comparator<String> = compareBy(
             { key: String ->
                 when (val kind = key.substringBefore('/')) {
-                    PLACE, TAGS, PICTURE, PHOTO, COOK, CHANGE -> FIRST.indexOf(RECIPE)
+                    PLACE, TAGS, PICTURE, PHOTO, PAGE, COOK, CHANGE -> FIRST.indexOf(RECIPE)
                     ARCHIVED, ON_LIST, OWN_LINE, AMOUNT -> FIRST.indexOf(LIST)
                     else -> FIRST.indexOf(kind).let { if (it < 0) FIRST.size else it }
                 }
@@ -269,10 +279,13 @@ internal class SyncRecords(
         )
 
         /** A record of any other kind was written by a later version. It is passed on as it is. */
-        val KNOWN = FIRST + listOf(PLACE, TAGS, PICTURE, PHOTO, COOK, CHANGE, ARCHIVED, ON_LIST, OWN_LINE, AMOUNT, CORRECTION, AISLE)
+        val KNOWN = FIRST + listOf(PLACE, TAGS, PICTURE, PHOTO, PAGE, COOK, CHANGE, ARCHIVED, ON_LIST, OWN_LINE, AMOUNT, CORRECTION, AISLE)
 
-        /** Goes with a recipe when it is copied. */
-        val BESIDES = listOf(PLACE, TAGS, PICTURE, PHOTO)
+        /** What goes with recipe [id] when it is copied, under the keys the copy has it by. */
+        fun beside(library: Map<String, String>, id: String, copy: String): List<Pair<String, String>> =
+            listOf(PLACE, TAGS, PICTURE, PHOTO).mapNotNull { kind -> library["$kind/$id"]?.let { "$kind/$copy" to it } } +
+                library.filterKeys { it.startsWith("$PAGE/$id/") }
+                    .map { (key, text) -> "$PAGE/$copy/${key.substringAfterLast('/')}" to text }
 
         /**
          * Done by somebody, with the thing it hangs off. A picture that finished downloading is
@@ -285,7 +298,7 @@ internal class SyncRecords(
             val rest = key.substringAfter('/')
             val first = rest.substringBefore('/')
             return when (key.substringBefore('/')) {
-                PLACE, TAGS, PICTURE, PHOTO, COOK, CHANGE -> listOf("$RECIPE/$first")
+                PLACE, TAGS, PICTURE, PHOTO, PAGE, COOK, CHANGE -> listOf("$RECIPE/$first")
                 ARCHIVED, OWN_LINE, AMOUNT -> listOf("$LIST/$first")
                 ON_LIST -> listOf("$LIST/$first", "$RECIPE/${rest.substringAfter('/')}")
                 CHAPTER -> if (first == Cookbook.UNFILED) emptyList() else listOf("$COOKBOOK/$first")
@@ -294,10 +307,13 @@ internal class SyncRecords(
         }
 
         fun pictureIn(key: String, text: String): PictureNeed? = when (val kind = key.substringBefore('/')) {
-            PICTURE, PHOTO -> PictureNeed(key.substringAfter('/'), kind, JSON.decodeFromString(SyncPicture.serializer(), text).name)
+            PICTURE, PHOTO, PAGE -> PictureNeed(
+                key.split('/')[1], kind, JSON.decodeFromString(SyncPicture.serializer(), text).name,
+                position = if (kind == PAGE) key.substringAfterLast('/').toIntOrNull() ?: return null else 0,
+            )
             else -> null
         }
     }
 }
 
-private fun ExportRecipe.wordsOnly() = copy(updatedAt = 0, tags = emptyList(), chapterId = null, image = null, userImage = null)
+private fun ExportRecipe.wordsOnly() = copy(updatedAt = 0, tags = emptyList(), chapterId = null, image = null, userImage = null, pages = emptyList())

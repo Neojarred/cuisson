@@ -165,6 +165,13 @@ A photograph that came from the page a recipe was imported from. Stays on the de
 travels in the user's own Export, never to another person.
 _Avoid_: recipe photo, thumbnail
 
+**Page Photo**:
+A photograph the user took of the printed page a Recipe was read from. A Recipe can have
+several, in order. It is what the Recipe says as it was printed, kept to check against, so it
+is never the Cover Image. The page is someone else's work, so like a Source Image it travels
+in the user's own Export and never to another person.
+_Avoid_: scan, source photo, page image
+
 **User Image**:
 A photograph the user took of their own cooking. Theirs outright, with none of the
 restrictions on a Source Image.

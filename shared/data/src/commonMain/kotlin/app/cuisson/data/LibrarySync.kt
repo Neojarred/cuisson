@@ -320,7 +320,8 @@ class LibrarySync(
             merged.drops.forEach(records::drop)
             merged.takes.forEach { (key, text) ->
                 records.take(key, text, rows.getValue(key).at) { need ->
-                    fetched.pictures[need] ?: pathHolding(need) ?: pathWith(need.name)?.let(pictures::read)?.let { keep(need, it) }
+                    // Deleting a recipe here in the meantime took the file it had just been given.
+                    fetched.pictures[need]?.takeIf { pictures.stamp(it) != null } ?: pathHolding(need) ?: pathWith(need.name)?.let(pictures::read)?.let { keep(need, it) }
                 }
             }
         }
@@ -572,8 +573,12 @@ class LibrarySync(
     /** The path this recipe already has the picture under. */
     private fun pathHolding(need: PictureNeed): String? {
         val found = recipes.find(RecipeId(need.recipe)) ?: return null
-        return (if (need.kind == SyncRecords.PHOTO) found.userImagePath else found.imagePath)
-            ?.takeIf { pictures.stamp(it) != null && hashOf(it) == need.name }
+        val path = when (need.kind) {
+            SyncRecords.PHOTO -> found.userImagePath
+            SyncRecords.PAGE -> found.pagePhotos.firstOrNull { it.position == need.position }?.path
+            else -> found.imagePath
+        }
+        return path?.takeIf { pictures.stamp(it) != null && hashOf(it) == need.name }
     }
 
     private fun pathWith(hash: String): String? =
@@ -582,7 +587,11 @@ class LibrarySync(
 
     private fun keep(need: PictureNeed, bytes: ByteArray): String {
         // The name says which picture, because pictures are cached by path.
-        val base = if (need.kind == SyncRecords.PHOTO) userImageName(need.recipe) else need.recipe
+        val base = when (need.kind) {
+            SyncRecords.PHOTO -> userImageName(need.recipe)
+            SyncRecords.PAGE -> pagePhotoName(need.recipe, need.position)
+            else -> need.recipe
+        }
         return pictures.write("$base-${need.name.take(12)}", bytes).also { path ->
             pictures.stamp(path)?.let { sync.putSyncPicture(path, it, need.name) }
         }

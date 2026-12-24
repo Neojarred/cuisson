@@ -18,6 +18,8 @@ android {
             "boolean", "SOLD",
             providers.gradleProperty("cuisson.sold").getOrElse("false"),
         )
+        // Every phone and the emulator. x86 has not been sold in years and the engine is 20 MB of each.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -61,6 +63,9 @@ dependencies {
     implementation(project(":shared:sync"))
     implementation(libs.ktor.client.okhttp)
     implementation(libs.kotlinx.coroutines.core)
+
+    // Runs the models that read a printed page. Pinned, because later ones report to Microsoft.
+    implementation(libs.onnxruntime.android)
 
     implementation(libs.androidx.core.ktx)
     implementation("androidx.collection:collection:1.5.0")

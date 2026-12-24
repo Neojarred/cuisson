@@ -11,6 +11,12 @@ import kotlin.time.Instant
 
 class SharingTest {
 
+    private fun markdown(recipes: List<Recipe>, language: String, readImage: (String) -> ByteArray?): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        libraryAsMarkdown(recipes, language, readImage, out::write)
+        return out.toByteArray()
+    }
+
     private val recipe = Recipe(
         id = RecipeId("r"),
         title = "Pie & <mash>",
@@ -36,6 +42,14 @@ class SharingTest {
     )
 
     private val kept = listOf("private thought", "publisher words", "secret tag")
+
+    @Test
+    fun `a recipe called after another one's second picture keeps its own`() {
+        val twice = recipe.copy(title = "Crêpes")
+        val zip = StoredZip.read(markdown(listOf(twice, recipe.copy(title = "Crêpes 2", userImagePath = null)), "fr") { byteArrayOf(-1, -40, it.length.toByte()) })
+        assertEquals(5, zip.keys.size, zip.keys.toString())
+        assertEquals(5, zip.keys.map { it.lowercase() }.toSet().size)
+    }
 
     @Test
     fun `text carries the recipe as it is being read`() {
@@ -84,7 +98,7 @@ class SharingTest {
     @Test
     fun `the library as text files that anything can open`() {
         val jpeg = byteArrayOf(-1, -40, 1)
-        val zip = libraryAsMarkdown(
+        val zip = markdown(
             listOf(recipe, recipe.copy(title = "pie & <MASH>", userImagePath = null), recipe.copy(title = "1/2 *: ?")),
             "fr",
         ) { path -> jpeg.takeIf { path == "mine.img" } }
@@ -106,7 +120,7 @@ class SharingTest {
 
     @Test
     fun `names with accents are marked so that every unzip reads them`() {
-        val zip = libraryAsMarkdown(listOf(recipe.copy(title = "Gâteau", userImagePath = null)), "fr") { null }
+        val zip = markdown(listOf(recipe.copy(title = "Gâteau", userImagePath = null)), "fr") { null }
         val central = (0..zip.size - 4).first { at ->
             zip[at] == 'P'.code.toByte() && zip[at + 1] == 'K'.code.toByte() && zip[at + 2] == 1.toByte() && zip[at + 3] == 2.toByte()
         }

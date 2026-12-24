@@ -19,21 +19,32 @@ class SyncAtRandomTest {
     @Test
     fun `random use always ends the same with nothing lost`() {
         val wrong = mutableListOf<String>()
-        for (size in 2..3) repeat(ROUNDS) { seed ->
+        // Every round has its own phones and its own folder, so they can run beside each other.
+        val rounds = System.getenv("CUISSON_SYNC_SEEDS")?.split(',')?.flatMap { seed -> listOf(2 to seed.toInt(), 3 to seed.toInt()) }
+            ?: (2..3).flatMap { size -> List(ROUNDS) { seed -> size to seed } }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+        val results = rounds.map { (size, seed) -> pool.submit<List<String>> {
             val found = try { once(seed, size) } catch (error: Throwable) { listOf("$error at ${error.stackTrace.firstOrNull { "LibrarySync" in "$it" || "SyncMerge" in "$it" || "SyncRecords" in "$it" }}") }
-            found.forEach { wrong += "$size devices, seed $seed: $it" }
-        }
+            found.map { "$size devices, seed $seed: $it" }
+        } }
+        results.forEach { wrong += it.get() }
+        pool.shutdown()
         val kinds = wrong.groupBy { it.substringAfter(": ").take(14) }.values
         assertEquals("", kinds.joinToString("\n") { "${it.size} times, as in ${it.first()}" })
     }
 
     private fun once(seed: Int, size: Int): List<String> {
-        val wrong = mutableListOf<String>()
         val random = Random(seed); val folder = FakeFolder()
         val devices = List(size) { n ->
             val ids = Random(seed * 31 + n)
             Device("d$n").also { it.sync.newId = { ids.nextBytes(16).joinToString("") { b -> "%02x".format(b) } } }.joins(folder)
         }
+        // Left open, a few thousand rounds of these fill the computer's memory.
+        try { return use(seed, random, folder, devices) } finally { devices.forEach { it.driver.close() } }
+    }
+
+    private fun use(seed: Int, random: Random, folder: FakeFolder, devices: List<Device>): List<String> {
+        val wrong = mutableListOf<String>()
         var count = 0; var clock = 100L
         // Walking back by hand can land on the very words that were kept as a copy.
         var walkedBack = false
@@ -45,6 +56,7 @@ class SyncAtRandomTest {
         val cooks = mutableMapOf<String, String>(); val cookGone = mutableSetOf<String>(); val madeBy = mutableMapOf<String, String>()
         val lines = mutableMapOf<String, String>(); val lineGone = mutableSetOf<String>(); val deletedBy = mutableSetOf<Pair<String?, String>>()
         val photos = mutableMapOf<String, String>(); val photoGone = mutableSetOf<String>()
+        val paged = mutableMapOf<String, Int>(); val unpaged = mutableSetOf<String>()
         fun act(device: Device) {
             clock += random.nextLong(-20, 40)
             val one = device.recipes.all().filter { it.id != device.editing?.id }.sortedBy { it.id.value }.randomOrNull(random)
@@ -52,11 +64,19 @@ class SyncAtRandomTest {
                 0, 1 -> {
                     val image = if (random.nextBoolean()) "p${random.nextInt(4)}.img" else null
                     image?.let { device.pictures[it] = it.encodeToByteArray() }
-                    device.recipes.save(rec("r$seed-${count++}", word(), clock, image))
+                    val id = "r$seed-${count++}"
+                    val pages = List(if (random.nextInt(3) == 0) 1 + random.nextInt(3) else 0) { n ->
+                        app.cuisson.domain.PagePhoto(n, pagePhotoName(id, n)).also { device.pictures[it.path] = "page-$n-${random.nextInt(4)}".encodeToByteArray() }
+                    }
+                    if (pages.isNotEmpty()) paged[id] = pages.size
+                    device.recipes.save(rec(id, word(), clock, image).copy(pagePhotos = pages))
                 }
                 2 -> one?.let { gone += W.findAll(it.title).map { m -> m.value }; device.recipes.replace(it.copy(title = word(), updatedAt = Instant.fromEpochMilliseconds(clock))) }
                 3 -> one?.let { gone += W.findAll(it.notes.orEmpty()).map { m -> m.value }; device.recipes.replace(it.copy(notes = word(), updatedAt = Instant.fromEpochMilliseconds(clock))) }
-                4 -> one?.let { if (random.nextInt(3) == 0) { gone += wordsIn(it); photo(device, it)?.let { p -> photoGone += p }; deletedBy += device.name to it.id.value; device.recipes.delete(it.id)
+                4 -> one?.let { if (random.nextInt(3) == 0) { gone += wordsIn(it); photo(device, it)?.let { p -> photoGone += p }
+                    // Deleted by its maker before the pages were sent, so nobody else can have them.
+                    if (device.syncRows().executeAsList().filter { r -> r.key.startsWith("page/${it.id.value}/") }.let { rows -> rows.isEmpty() || rows.any { r -> r.bundle == null } }) { paged -= it.id.value; unpaged += it.id.value }
+                    deletedBy += device.name to it.id.value; device.recipes.delete(it.id)
                     device.pictures.keys.filter { k -> k.startsWith(it.id.value + "-") }.forEach { k -> device.pictures -= k } } }
                 5 -> one?.let { device.recipes.setTags(it.id, listOf("t${random.nextInt(3)}", "T${random.nextInt(3)}"), clock) }
                 6 -> one?.let { val c = "c$seed-${count++}"; cooks[c] = it.id.value; madeBy[c] = device.name; device.recipes.logCook(it.id, clock, c) }
@@ -83,6 +103,7 @@ class SyncAtRandomTest {
                     val path = r.id.value + "-mine-${count++}"; device.pictures[path] = bytes.encodeToByteArray(); device.recipes.setUserImage(r.id, path, clock) }
                 17 -> one?.let { r -> val c = device.database.recipeQueries.cookEntriesFor(r.id.value).executeAsList().firstOrNull(); if (c != null) { if (random.nextBoolean()) { cookGone += c.id; device.recipes.deleteCook(c.id) } else device.recipes.describeCook(c.id, random.nextInt(1, 6), "n${count++}") } }
                 18 -> one?.let { r -> if (r.imagePath == null) { device.pictures["late$count"] = "late$count".encodeToByteArray(); device.recipes.setImagePath(r.id, "late${count++}") } }
+                19 -> one?.let { r -> if (random.nextInt(3) == 0) { paged -= r.id.value; unpaged += r.id.value; device.recipes.deletePages(r.id, clock) } }
                 22, 23 -> { val open = device.editing
                     if (open == null) device.editing = one
                     else { if (random.nextInt(3) != 0) { gone += W.findAll(open.title).map { m -> m.value }; val w = word(); device.saves(clock) { it.copy(title = w) } }; device.editing = null } }
@@ -130,6 +151,8 @@ class SyncAtRandomTest {
         if (lostPhotos.isNotEmpty()) wrong += "photo lost: $lostPhotos"
         devices.forEach { d -> d.recipes.all().forEach { r ->
             if (r.imagePath != null && d.pictures[r.imagePath!!] == null) wrong += "publisher file missing"
+            if (r.pagePhotos.any { d.pictures[it.path] == null }) wrong += "page file missing"
+            if (r.id.value !in unpaged && r.pagePhotos.size != (paged[r.id.value] ?: r.pagePhotos.size)) wrong += "page lost: ${r.id} has ${r.pagePhotos.size} of ${paged[r.id.value]}"
             if (r.userImagePath != null && d.pictures[r.userImagePath!!] == null) wrong += "own file missing"
             if (d.recipes.cookbooks().none { k -> d.recipes.chaptersOf(k.id).any { it.id == r.chapterId } }) wrong += "filed nowhere"
         } }
@@ -146,7 +169,7 @@ class SyncAtRandomTest {
     }
 
     private companion object {
-        /** More of them with CUISSON_SYNC_ROUNDS set, after changing how things merge. */
+        /** More of them with CUISSON_SYNC_ROUNDS set, after changing how things merge. CUISSON_SYNC_SEEDS runs only those. */
         val ROUNDS = System.getenv("CUISSON_SYNC_ROUNDS")?.toInt() ?: 100
     }
 }

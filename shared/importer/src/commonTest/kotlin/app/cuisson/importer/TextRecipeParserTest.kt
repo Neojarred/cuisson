@@ -8,6 +8,31 @@ import kotlin.test.assertTrue
 class TextRecipeParserTest {
 
     @Test
+    fun `a preparation time after the list starts the method`() {
+        val draft = TextRecipeParser.parse("Crêpes\nIngrédients pour 4 personnes\n250 g de farine\n3 œufs\nPréparation : 20 min\nMélangez la farine et les œufs.\nLaissez reposer une heure.")
+        assertEquals(listOf("250 g de farine", "3 œufs"), draft.ingredientTexts)
+        assertEquals(listOf("Mélangez la farine et les œufs.", "Laissez reposer une heure."), draft.steps.map { it.text })
+        assertEquals(20, draft.prepMinutes)
+        assertEquals("4 personnes", draft.servingsText)
+    }
+
+    @Test
+    fun `a preparation time starts the method without a heading over the list too`() {
+        val draft = TextRecipeParser.parse("Crêpes\n250 g de farine\n3 œufs\n50 cl de lait\nPréparation : 20 min\nMélanger la farine et les œufs\nAjouter le lait\nCuire à la poêle")
+        assertEquals(3, draft.ingredientTexts.size)
+        assertEquals(3, draft.steps.size)
+    }
+
+    @Test
+    fun `a preparation time is not the heading of the method`() {
+        val draft = TextRecipeParser.parse("Crêpes\nPour 12 crêpes\nPréparation : 20 min\nCuisson : 10 min\n250g de farine\n3 œufs\nMélanger puis laisser reposer.")
+        assertEquals(20, draft.prepMinutes)
+        assertEquals("12 crêpes", draft.servingsText)
+        assertEquals(listOf("250g de farine", "3 œufs"), draft.ingredientTexts)
+        assertEquals(1, draft.steps.size)
+    }
+
+    @Test
     fun `reads a recipe written with headings`() {
         val draft = TextRecipeParser.parse(
             """

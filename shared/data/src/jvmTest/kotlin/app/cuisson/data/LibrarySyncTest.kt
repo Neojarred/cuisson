@@ -4,6 +4,7 @@ import app.cuisson.data.db.CuissonDatabase
 import app.cuisson.domain.Extraction
 import app.cuisson.domain.ExtractionTier
 import app.cuisson.domain.IngredientLine
+import app.cuisson.domain.PagePhoto
 import app.cuisson.domain.Recipe
 import app.cuisson.domain.RecipeId
 import app.cuisson.domain.Servings
@@ -133,7 +134,7 @@ internal class Device(val name: String) {
         val now = recipes.find(was.id) ?: was
         recipes.replace(
             change(was).copy(
-                imagePath = now.imagePath, userImagePath = now.userImagePath, chapterId = now.chapterId,
+                imagePath = now.imagePath, userImagePath = now.userImagePath, pagePhotos = now.pagePhotos, chapterId = now.chapterId,
                 tags = now.tags, updatedAt = Instant.fromEpochMilliseconds(at),
             )
         )
@@ -158,6 +159,104 @@ class LibrarySyncTest {
     private val folder = FakeFolder()
     private val a = Device("a").joins(folder)
     private val b = Device("b").joins(folder)
+
+    private fun Device.pagesOf(id: String) = recipes.find(RecipeId(id))!!.pagePhotos.map { it.position to pictures[it.path]!!.toList() }
+
+    private fun Device.photographs(id: String, vararg pages: Byte) {
+        val kept = pages.mapIndexed { i, byte -> PagePhoto(i, pagePhotoName(id, i)).also { pictures[it.path] = byteArrayOf(byte) } }
+        recipes.replace(recipes.find(RecipeId(id))!!.copy(pagePhotos = kept))
+    }
+
+    @Test
+    fun `the pages a recipe was read from arrive in order, and one going leaves the others`() {
+        a.recipes.save(rec("r1", "Gratin", 1))
+        // Two alike, as when somebody photographs the same page twice.
+        a.photographs("r1", 7, 8, 7)
+        settle(a, b)
+        assertEquals(listOf(0 to listOf<Byte>(7), 1 to listOf<Byte>(8), 2 to listOf<Byte>(7)), b.pagesOf("r1"))
+        assertSame(a, b)
+
+        b.edits("r1", 5) { it.copy(title = "Gratin dauphinois") }
+        settle(a, b)
+        assertEquals(3, a.pagesOf("r1").size)
+
+        a.recipes.deletePages(RecipeId("r1"), 6)
+        settle(a, b)
+        assertEquals(emptyList(), b.pagesOf("r1"))
+        assertEquals("Gratin dauphinois", b.recipes.find(RecipeId("r1"))!!.title)
+        assertSame(a, b)
+    }
+
+    @Test
+    fun `deleting the pages also deletes one that had not arrived`() {
+        a.recipes.save(rec("r1", "Gratin", 1))
+        a.photographs("r1", 7, 8)
+        a.syncs(folder)
+        // The second page cannot be fetched yet.
+        val second = Sha256.hex(byteArrayOf(8))
+        val kept = folder.files.filterKeys { second in it }
+        assertTrue(kept.isNotEmpty())
+        kept.keys.forEach { folder.files -= it }
+        b.syncs(folder)
+        assertEquals(listOf(0), b.pagesOf("r1").map { it.first })
+        b.recipes.deletePages(RecipeId("r1"), 9)
+        folder.files += kept
+        // The one with the deletion goes first: settle() counts records, and a deletion is not one.
+        settle(b, a)
+        assertEquals(emptyList(), b.pagesOf("r1"))
+        assertEquals(emptyList(), a.pagesOf("r1"))
+        assertSame(a, b)
+    }
+
+    @Test
+    fun `a page deleted while it was arriving is not shown as there`() {
+        a.recipes.save(rec("r1", "Gratin", 1))
+        a.photographs("r1", 7, 8)
+        a.syncs(folder)
+        // Just after it came, its file goes, and the same page turns up under another recipe.
+        folder.during = {
+            b.pictures.keys.firstOrNull { it.startsWith("r1-page0") }?.let { arrived ->
+                folder.during = null
+                b.pictures -= arrived
+                b.recipes.save(rec("r2", "Other", 2))
+                b.photographs("r2", 7)
+            }
+        }
+        b.syncs(folder)
+        folder.during = null
+        settle(b, a)
+        assertEquals(listOf(0 to listOf<Byte>(7), 1 to listOf<Byte>(8)), b.pagesOf("r1"))
+        assertSame(a, b)
+    }
+
+    @Test
+    fun `a page that never arrived does not keep a deleted recipe`() {
+        a.recipes.save(rec("r1", "Gratin", 1))
+        a.photographs("r1", 7, 8)
+        folder.largest = 0
+        folder.largestApplies = { Sha256.hex(byteArrayOf(8)) in it }
+        a.syncs(folder); b.syncs(folder)
+        a.recipes.logCook(RecipeId("r1"), 5, "c1")
+        a.syncs(folder); b.syncs(folder)
+        assertEquals(1, b.recipes.cookCount(RecipeId("r1")))
+        b.recipes.delete(RecipeId("r1"))
+        repeat(3) { b.syncs(folder); a.syncs(folder) }
+        assertEquals(emptyList(), b.recipes.all())
+        assertEquals(emptyList(), a.recipes.all())
+    }
+
+    @Test
+    fun `both versions of a clash keep the pages`() {
+        a.recipes.save(rec("r1", "Gratin", 1))
+        a.photographs("r1", 7, 8)
+        settle(a, b)
+        a.edits("r1", 5) { it.copy(title = "Gratin A") }
+        b.edits("r1", 6) { it.copy(title = "Gratin B") }
+        settle(a, b)
+        assertEquals(2, a.recipes.all().size)
+        a.recipes.all().forEach { assertEquals(listOf(0 to listOf<Byte>(7), 1 to listOf<Byte>(8)), a.pagesOf(it.id.value), it.title) }
+        assertSame(a, b)
+    }
 
     private fun recipe(id: String, title: String, at: Long = 1, image: String? = null) = Recipe(
         id = RecipeId(id),

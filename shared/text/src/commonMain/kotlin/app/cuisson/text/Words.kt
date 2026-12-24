@@ -235,6 +235,33 @@ interface Words {
     val fromModel: String
     val fromPageText: String
     val fromCaption: String
+    val fromPhoto: String
+
+    // Printed pages.
+    val photographPage: String
+    val choosePages: String
+    val pagesToRead: String
+    val pagesHelp: String
+    fun pageNumber(number: Int): String
+    val photographNext: String
+    val addPhotos: String
+    val movePageUp: String
+    val removePage: String
+    val readPages: String
+    val readingPages: String
+    val nothingOnPage: String
+    fun photosUnread(count: Int): String
+    fun tooManyPages(most: Int): String
+    val addingPages: String
+    val savingPages: String
+    val noRoom: String
+    val poorPhoto: String
+    val noCamera: String
+    fun hardToRead(lines: Int): String
+    val checkThis: String
+    fun seePages(count: Int): String
+    val deletePages: String
+    val deletePagesHelp: String
     val typedIn: String
     val notARecipe: String
     val fileTooLarge: String
@@ -589,6 +616,39 @@ private object English : Words {
     override val fromModel = "assembled by a model"
     override val fromPageText = "page text only"
     override val fromCaption = "from the caption"
+    override val fromPhoto = "read from a photo"
+
+    override val photographPage = "Take a photo of a cookbook page"
+    override val choosePages = "Choose photos of a cookbook page"
+    override val pagesToRead = "Pages to read"
+    override val pagesHelp =
+        "If the recipe runs over several pages, add them in order. Photos are read on this " +
+            "phone and sent nowhere."
+    override fun pageNumber(number: Int) = "Page $number"
+    override val photographNext = "Photograph the next page"
+    override val addPhotos = "Add photos"
+    override val movePageUp = "Move up"
+    override val removePage = "Remove"
+    override val readPages = "Read the recipe"
+    override val readingPages = "Reading the pages"
+    override val nothingOnPage =
+        "No text could be read in the photo. Try again from closer, with more light and the page as flat as it goes."
+    override fun photosUnread(count: Int) =
+        if (count == 1) "The photo could not be opened." else "$count photos could not be opened."
+    override fun tooManyPages(most: Int) = "A recipe can have $most pages. The other photos were left out."
+    override val addingPages = "Adding the photos..."
+    override val savingPages = "Saving the recipe and its pages..."
+    override val poorPhoto =
+        "The photo was hard to read, so lines may be missing. Compare the recipe with the page, or take the photo again in better light."
+    override val noRoom = "The recipe could not be saved. The phone may be full."
+    override val noCamera = "No camera app opened. You can still choose a photo you already have."
+    override fun hardToRead(lines: Int) =
+        if (lines == 1) "One line was hard to read. Check it against the page."
+        else "$lines lines were hard to read. Check them against the page."
+    override val checkThis = "Check this"
+    override fun seePages(count: Int) = if (count == 1) "See the page" else "See the pages"
+    override val deletePages = "Delete the photos"
+    override val deletePagesHelp = "The recipe stays. Only the photos of its pages are deleted, and they cannot be brought back."
     override val typedIn = "typed in"
     override val notARecipe = "That could not be read as a recipe."
     override val fileTooLarge =
@@ -983,6 +1043,40 @@ private object French : Words {
     override val fromModel = "assemblée par un modèle"
     override val fromPageText = "texte de la page seulement"
     override val fromCaption = "d'après la légende"
+    override val fromPhoto = "lue sur une photo"
+
+    override val photographPage = "Photographier une page de livre"
+    override val choosePages = "Choisir des photos de pages"
+    override val pagesToRead = "Pages à lire"
+    override val pagesHelp =
+        "Si la recette tient sur plusieurs pages, ajoutez-les dans l'ordre. Les photos sont " +
+            "lues sur ce téléphone et ne sont envoyées nulle part."
+    override fun pageNumber(number: Int) = "Page $number"
+    override val photographNext = "Photographier la page suivante"
+    override val addPhotos = "Ajouter des photos"
+    override val movePageUp = "Monter"
+    override val removePage = "Retirer"
+    override val readPages = "Lire la recette"
+    override val readingPages = "Lecture des pages"
+    override val nothingOnPage =
+        "Aucun texte lisible sur la photo. Réessayez de plus près, avec plus de lumière et la page bien à plat."
+    override fun photosUnread(count: Int) =
+        if (count == 1) "Impossible d'ouvrir la photo." else "Impossible d'ouvrir $count photos."
+    override fun tooManyPages(most: Int) = "Une recette peut avoir $most pages. Les autres photos n'ont pas été ajoutées."
+    override val addingPages = "Ajout des photos..."
+    override val savingPages = "Enregistrement de la recette et de ses pages..."
+    override val poorPhoto =
+        "La photo était difficile à lire, il manque peut-être des lignes. Comparez la recette avec la page, ou reprenez la photo avec plus de lumière."
+    override val noRoom = "La recette n'a pas pu être enregistrée. Le téléphone est peut-être plein."
+    override val noCamera = "Aucune application photo ne s'est ouverte. Vous pouvez choisir une photo déjà prise."
+    override fun hardToRead(lines: Int) =
+        if (lines == 1) "Une ligne était difficile à lire. Comparez-la avec la page."
+        else "$lines lignes étaient difficiles à lire. Comparez-les avec la page."
+    override val checkThis = "À vérifier"
+    override fun seePages(count: Int) = if (count == 1) "Voir la page" else "Voir les pages"
+    override val deletePages = "Supprimer les photos"
+    override val deletePagesHelp =
+        "La recette reste. Seules les photos de ses pages sont supprimées, définitivement."
     override val typedIn = "écrite à la main"
     override val notARecipe = "Impossible d'y lire une recette."
     override val fileTooLarge =

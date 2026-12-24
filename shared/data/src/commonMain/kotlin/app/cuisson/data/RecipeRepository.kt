@@ -20,6 +20,7 @@ import app.cuisson.domain.Extraction
 import app.cuisson.domain.ExtractionTier
 import app.cuisson.domain.IngredientLine
 import app.cuisson.domain.MeasureUnit
+import app.cuisson.domain.PagePhoto
 import app.cuisson.domain.QuantityRange
 import app.cuisson.domain.Recipe
 import app.cuisson.domain.RecipeId
@@ -136,6 +137,7 @@ class RecipeRepository(private val database: CuissonDatabase) {
         val steps = queries.selectEveryStep().executeAsList().groupBy { it.recipe_id }
         val notes = queries.selectEveryNote().executeAsList().groupBy { it.recipe_id }
         val tags = queries.selectEveryTag().executeAsList().groupBy { it.recipe_id }
+        val pages = queries.selectEveryPage().executeAsList().groupBy { it.recipe_id }
         return rows.map { row ->
             toRecipe(
                 row,
@@ -143,13 +145,14 @@ class RecipeRepository(private val database: CuissonDatabase) {
                 steps = steps[row.id].orEmpty().map(::toStep),
                 notes = notes[row.id].orEmpty().map { SourceNote(it.label, it.text) },
                 tags = tags[row.id].orEmpty().map { it.tag },
+                pages = pages[row.id].orEmpty().map { PagePhoto(it.position.toInt(), it.path) },
             )
         }
     }
 
     fun find(id: RecipeId): Recipe? =
         queries.selectRecipeById(id.value).executeAsOneOrNull()?.let { row ->
-            toRecipe(row, ingredientsFor(id), stepsFor(id), notesFor(id), tagsOf(id))
+            toRecipe(row, ingredientsFor(id), stepsFor(id), notesFor(id), tagsOf(id), pagesOf(id))
         }
 
     private fun toRecipe(
@@ -158,6 +161,7 @@ class RecipeRepository(private val database: CuissonDatabase) {
         steps: List<Step>,
         notes: List<SourceNote>,
         tags: List<String>,
+        pages: List<PagePhoto>,
     ): Recipe {
         val id = RecipeId(row.id)
         return Recipe(
@@ -191,6 +195,7 @@ class RecipeRepository(private val database: CuissonDatabase) {
             updatedAt = Instant.fromEpochMilliseconds(row.updated_at),
             tags = tags,
             userImagePath = row.user_image_path,
+            pagePhotos = pages,
         )
     }
 
@@ -224,6 +229,8 @@ class RecipeRepository(private val database: CuissonDatabase) {
             )
             queries.deleteTagsOf(recipe.id.value)
             recipe.tags.forEach { queries.insertTag(recipe.id.value, it) }
+            queries.deletePagesOf(recipe.id.value)
+            recipe.pagePhotos.forEach { queries.putPage(recipe.id.value, it.position.toLong(), it.path) }
             recipe.ingredients.map { it.parsedIfNeeded() }.forEach { line ->
                 queries.insertIngredientLine(
                     id = line.id,
@@ -342,6 +349,7 @@ class RecipeRepository(private val database: CuissonDatabase) {
             queries.deleteNotesOf(id.value)
             queries.deleteCookEntriesOf(id.value)
             queries.deleteTagsOf(id.value)
+            queries.deletePagesOf(id.value)
             queries.deleteChangesOf(id.value)
             // Off every shopping list too, and everything it asked for goes with it.
             database.shoppingQueries.clearTicksForRecipe(id.value)
@@ -643,6 +651,7 @@ class RecipeRepository(private val database: CuissonDatabase) {
                 },
                 imagePath = current.imagePath,
                 userImagePath = current.userImagePath,
+                pagePhotos = current.pagePhotos,
                 tags = current.tags,
                 chapterId = current.chapterId,
                 updatedAt = Instant.fromEpochMilliseconds(now),
@@ -668,6 +677,20 @@ class RecipeRepository(private val database: CuissonDatabase) {
     /** The user's own photograph, or null to go back to the publisher's. */
     fun setUserImage(id: RecipeId, path: String?, now: Long) =
         queries.setUserImagePath(path, now, id.value)
+
+    fun pagesOf(id: RecipeId): List<PagePhoto> =
+        queries.pagesOf(id.value).executeAsList().map { PagePhoto(it.position.toInt(), it.path) }
+
+    internal fun addPages(id: RecipeId, pages: List<PagePhoto>) = database.transaction {
+        pages.forEach { queries.putPage(id.value, it.position.toLong(), it.path) }
+        database.syncQueries.nudge(id.value)
+    }
+
+    /** The recipe stays as it is. Only the photographs of the page it came from go. */
+    fun deletePages(id: RecipeId, now: Long) = database.transaction {
+        queries.deletePagesOf(id.value)
+        queries.touchRecipe(now, id.value)
+    }
 
     fun cookCount(id: RecipeId): Int =
         queries.cookEntriesFor(id.value).executeAsList().size

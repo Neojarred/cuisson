@@ -24,6 +24,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -51,12 +56,29 @@ fun ImportScreen(
     onOpenFile: () -> Unit = {},
     onChoose: (ImportState.Found) -> Unit = {},
     onSaveFound: (ImportState.Found) -> Unit = {},
+    onPhotograph: () -> Unit = {},
+    onChoosePages: () -> Unit = {},
+    onPagesChanged: (List<String>) -> Unit = {},
+    onReadPages: () -> Unit = {},
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Box(Modifier.safeDrawingPadding()) {
         when (state) {
             is ImportState.AskingForUrl ->
-                AskForUrl(state.input, onUrlChanged, onSubmit, onCancel, onTypeInstead, onOpenFile)
+                AskForUrl(
+                    state.input, onUrlChanged, onSubmit, onCancel, onTypeInstead, onOpenFile, onPhotograph, onChoosePages,
+                )
+            is ImportState.Saving, is ImportState.Done -> Working(words.savingPages)
+            is ImportState.Pages -> if (state.reading) Working(words.readingPages) else PagesToRead(
+                pages = state.paths,
+                adding = state.adding,
+                problem = state.problem,
+                onChanged = onPagesChanged,
+                onPhotograph = onPhotograph,
+                onChoose = onChoosePages,
+                onRead = onReadPages,
+                onCancel = onCancel,
+            )
             is ImportState.TypingText -> TypeRecipe(
                 title = state.title,
                 body = state.body,
@@ -108,6 +130,8 @@ private fun AskForUrl(
     onCancel: () -> Unit,
     onTypeInstead: () -> Unit,
     onOpenFile: () -> Unit,
+    onPhotograph: () -> Unit,
+    onChoosePages: () -> Unit,
 ) {
     Column(modifier = Modifier.padding(20.dp)) {
         Spacer(Modifier.height(16.dp))
@@ -128,6 +152,12 @@ private fun AskForUrl(
             TextButton(onClick = onCancel) { Text(words.cancel) }
         }
         Spacer(Modifier.height(24.dp))
+        TextButton(onClick = onPhotograph, contentPadding = PaddingValues(0.dp)) {
+            Text(words.photographPage)
+        }
+        TextButton(onClick = onChoosePages, contentPadding = PaddingValues(0.dp)) {
+            Text(words.choosePages)
+        }
         TextButton(onClick = onTypeInstead, contentPadding = PaddingValues(0.dp)) {
             Text(words.pasteInstead)
         }
@@ -287,6 +317,8 @@ private fun Review(
     onParseTyped: (String, String) -> Unit = { _, _ -> },
 ) {
     val draft = state.draft
+    var seeingPages by rememberSaveable { mutableStateOf(false) }
+    if (seeingPages) PagePhotosDialog(state.pages) { seeingPages = false }
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(modifier = Modifier.weight(1f).padding(horizontal = 20.dp)) {
             item {
@@ -309,6 +341,11 @@ private fun Review(
                     Spacer(Modifier.height(12.dp))
                     Warnings(draft)
                 }
+                if (state.pages.isNotEmpty()) {
+                    TextButton(onClick = { seeingPages = true }, contentPadding = PaddingValues(0.dp)) {
+                        Text(words.seePages(state.pages.size))
+                    }
+                }
                 Spacer(Modifier.height(20.dp))
                 Heading(words.ingredients)
             }
@@ -325,6 +362,7 @@ private fun Review(
                     )
                     Spacer(Modifier.height(2.dp))
                 }
+                if (line.unsure) CheckThis()
                 Text(line.text, modifier = Modifier.padding(vertical = 4.dp))
             }
             item {
@@ -350,6 +388,7 @@ private fun Review(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
+                        if (step.unsure) CheckThis()
                         Text(step.text)
                     }
                 }
@@ -450,8 +489,21 @@ private fun Heading(text: String) {
 }
 
 @Composable
+private fun CheckThis() {
+    Text(words.checkThis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
 private fun Warnings(draft: DraftRecipe) {
     Column {
+        val unsure = draft.ingredientLines.count { it.unsure } + draft.steps.count { it.unsure }
+        if (unsure > 0) {
+            Text(
+                text = words.hardToRead(unsure),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         if (draft.tier == ExtractionTier.PAGE_TEXT) {
             Text(
                 text = words.pageTextOnly,
@@ -474,6 +526,7 @@ private fun Warnings(draft: DraftRecipe) {
 private fun explain(warning: ExtractionWarning): String? = when (warning) {
     ExtractionWarning.NO_INGREDIENTS -> words.noIngredientsFound
     ExtractionWarning.NO_STEPS -> words.noMethodFound
+    ExtractionWarning.PAGE_HARD_TO_READ -> words.poorPhoto
     ExtractionWarning.NO_TITLE -> words.noTitleFound
     ExtractionWarning.REFERENCES_UNCAPTURED_NOTES ->
         words.missingNotes
@@ -494,6 +547,7 @@ private fun describe(draft: DraftRecipe): String {
         ExtractionTier.MODEL -> words.fromModel
         ExtractionTier.PAGE_TEXT -> words.fromPageText
         ExtractionTier.CAPTION -> words.fromCaption
+        ExtractionTier.PHOTO -> words.fromPhoto
         ExtractionTier.HAND_WRITTEN -> words.typedIn
     }
     return parts.joinToString(" · ")
